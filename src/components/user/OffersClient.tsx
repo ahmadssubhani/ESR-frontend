@@ -15,7 +15,7 @@ import {
   upsertSavedOfferSnapshot,
   removeSavedOfferSnapshot,
 } from '@/lib/saved-offers'
-import { CATEGORIES } from '@/lib/cities'
+import { CATEGORIES, CITIES } from '@/lib/cities'
 import { toast } from 'sonner'
 import { InlineLoader, PageLoader } from '@/components/ui/loader'
 import RestaurantDetailView from '@/components/user/RestaurantDetailView'
@@ -190,10 +190,12 @@ export default function OffersClient({ ads = [], featured = [], bumper = [], ini
   const [locationError, setLocationError] = useState<string | null>(null)
   const [locationAttempt, setLocationAttempt] = useState(0)
   const [selectedCategory, setSelectedCategory] = useState<string>('')
+  const [selectedCity, setSelectedCity] = useState<string>('')
   const [searchInput, setSearchInput] = useState<string>('')
   const [debouncedQuery, setDebouncedQuery] = useState<string>('')
 
   const activeCategory = tabParam === 'saved' ? 'saved' : 'all'
+  const selectedCityName = CITIES.find((city) => city.slug === selectedCity)?.name || ''
   const [reviewedRestaurantIds, setReviewedRestaurantIds] = useState<Set<string>>(new Set())
   const [selectedRestaurantId, setSelectedRestaurantId] = useState<string | null>(null)
   const [loadedDetail, setLoadedDetail] = useState<{
@@ -233,18 +235,23 @@ export default function OffersClient({ ads = [], featured = [], bumper = [], ini
   const loadMoreControllerRef = useRef<AbortController | null>(null)
 
   const activeSearchQuery = useMemo(() => {
-    if (!location) return ''
     const params = new URLSearchParams()
-    params.set('lat', location.lat.toFixed(6))
-    params.set('lng', location.lng.toFixed(6))
-    params.set('radius', '500')
+    if (selectedCity) {
+      params.set('city', selectedCity)
+    } else if (location) {
+      params.set('lat', location.lat.toFixed(6))
+      params.set('lng', location.lng.toFixed(6))
+      params.set('radius', '500')
+    } else {
+      return ''
+    }
     if (selectedCategory) params.set('category', selectedCategory)
     if (debouncedQuery) params.set('q', debouncedQuery)
     return params.toString()
-  }, [location, debouncedQuery, selectedCategory])
+  }, [location, selectedCity, debouncedQuery, selectedCategory])
 
   const activeRequestKey = `${activeSearchQuery}|${retryTrigger}`
-  const searchLoading = activeCategory !== 'saved' && Boolean(location) && completedRequestKey !== activeRequestKey
+  const searchLoading = activeCategory !== 'saved' && Boolean(activeSearchQuery) && completedRequestKey !== activeRequestKey
 
   useEffect(() => {
     if (!navigator.geolocation) {
@@ -395,7 +402,7 @@ export default function OffersClient({ ads = [], featured = [], bumper = [], ini
     loadMoreControllerRef.current?.abort()
     loadMoreControllerRef.current = null
 
-    if (!location) return
+    if (!activeSearchQuery) return
 
     const controller = new AbortController()
     const requestKey = activeRequestKey
@@ -783,7 +790,7 @@ export default function OffersClient({ ads = [], featured = [], bumper = [], ini
 
       {activeCategory !== 'saved' && (
         <>
-          <div className="flex min-w-0 flex-col gap-2 overflow-hidden rounded-2xl border border-[var(--border)] bg-white p-1.5 transition-colors focus-within:border-[var(--crimson)] sm:flex-row sm:items-center">
+          <div className="flex min-w-0 items-center gap-0 overflow-hidden rounded-2xl border border-[var(--border)] bg-white p-1.5 transition-colors focus-within:border-[var(--crimson)]">
             <div className="relative min-w-0 flex-1">
               <label htmlFor="restaurant-search" className="sr-only">
                 Search restaurants, dishes, or cuisine
@@ -797,14 +804,33 @@ export default function OffersClient({ ads = [], featured = [], bumper = [], ini
                 className="min-h-12 w-full rounded-xl border-0 bg-transparent px-3.5 py-2.5 text-base font-normal text-[var(--foreground)] placeholder:text-[var(--muted)] focus:outline-none focus-visible:!outline-none focus-visible:ring-0"
               />
             </div>
-
+            <div className="relative w-30 shrink-0 border-l border-[var(--border)] pl-1 sm:w-44 sm:pl-2">
+              <label htmlFor="restaurant-city" className="sr-only">
+                Choose a city
+              </label>
+              <select
+                id="restaurant-city"
+                value={selectedCity}
+                onChange={(event) => setSelectedCity(event.target.value)}
+                className="min-h-12 w-full rounded-xl border-0 bg-transparent px-2.5 py-2.5 text-sm font-medium text-[var(--foreground)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] sm:px-3.5 sm:text-base"
+              >
+                <option value="">Near me</option>
+                {CITIES.map((city) => (
+                  <option key={city.slug} value={city.slug}>
+                    {city.name}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
           <p className="mt-2 text-sm text-[var(--muted)]" aria-live="polite">
-            {location
-              ? locationError || (locationStatus === 'locating'
+            {selectedCity
+              ? `Showing restaurants in ${selectedCityName}.`
+              : location
+                ? locationError || (locationStatus === 'locating'
                 ? 'Updating your live location…'
                 : 'Using your live location · showing restaurants within 500 m')
-              : 'Allow location access to find restaurants within 500 m of you.'}
+                : 'Allow location access or choose a city to find restaurants.'}
           </p>
 
           <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by food category">
@@ -862,9 +888,9 @@ export default function OffersClient({ ads = [], featured = [], bumper = [], ini
       ) : (
         <section className="pt-2">
           <div className="mb-5">
-            <p className="esr-eyebrow">Nearby restaurants</p>
+            <p className="esr-eyebrow">{selectedCity ? `Restaurants in ${selectedCityName}` : 'Nearby restaurants'}</p>
             <h2 className="esr-serif mt-2 text-3xl font-normal sm:text-4xl">
-              Restaurants within 500 m
+              {selectedCity ? `Restaurants in ${selectedCityName}` : 'Restaurants within 500 m'}
             </h2>
             <span aria-live="polite" aria-atomic="true" className="sr-only">
               {searchResults.length} restaurants shown
@@ -883,10 +909,10 @@ export default function OffersClient({ ads = [], featured = [], bumper = [], ini
           )}
 
           {searchLoading ? (
-            <PageLoader label="Finding restaurants near you…" />
-          ) : !location && locationStatus === 'locating' ? (
+            <PageLoader label={selectedCity ? `Finding restaurants in ${selectedCityName}…` : 'Finding restaurants near you…'} />
+          ) : !selectedCity && !location && locationStatus === 'locating' ? (
             <PageLoader label="Requesting your location…" />
-          ) : !location ? (
+          ) : !selectedCity && !location ? (
             <div role="alert" className="rounded-3xl border border-[var(--border)] bg-white p-8 text-center">
               <p className="font-semibold text-[var(--plum)]">
                 {locationError || 'Your location is needed to search nearby restaurants.'}
@@ -938,7 +964,10 @@ export default function OffersClient({ ads = [], featured = [], bumper = [], ini
             <>
               <div className="grid auto-rows-fr grid-cols-1 gap-7 sm:grid-cols-2 lg:grid-cols-3">
                 {searchResults.map((result) => {
-                  const mappedOffer = searchResultToOffer(result, result.address ? '' : 'Near you')
+                  const mappedOffer = searchResultToOffer(
+                    result,
+                    selectedCityName || (result.address ? '' : 'Near you')
+                  )
                   const targetId = mappedOffer.restaurants?.id || result.id
                   return (
                     <OfferCard

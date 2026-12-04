@@ -5,7 +5,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { Bell, Menu, MessageSquare, Tag, X } from 'lucide-react'
+import { Bell, Heart, Menu, MessageSquare, Tag, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { getClientPreviewRole, PREVIEW_RESTAURANT, WORKSPACE_PREVIEW_EVENT } from '@/lib/workspace-preview'
 
@@ -166,6 +166,7 @@ export default function UserNav({ profile }: Props) {
 
   const isDiscover = pathname === '/user/offers'
   const isFeed = pathname.startsWith('/user/foodies-feed')
+  const isFavourites = pathname.startsWith('/user/favourites')
 
   return (
     <>
@@ -200,6 +201,15 @@ export default function UserNav({ profile }: Props) {
                 }`}
               >
                 Foodie Feed
+              </Link>
+              <Link
+                href="/user/favourites"
+                aria-current={isFavourites ? 'page' : undefined}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-semibold transition-colors ${
+                  isFavourites ? 'text-[var(--crimson)]' : 'text-[var(--plum)] hover:bg-[var(--surface-muted)]'
+                }`}
+              >
+                <Heart aria-hidden="true" size={16} /> Saved offers
               </Link>
             </nav>
           </div>
@@ -376,6 +386,14 @@ export default function UserNav({ profile }: Props) {
                 className="flex min-h-11 items-center gap-3 rounded-xl px-3 font-semibold text-[var(--plum)] hover:bg-white"
               >
                 <MessageSquare aria-hidden="true" size={18} /> Foodie Feed
+              </Link>
+              <Link
+                href="/user/favourites"
+                aria-current={isFavourites ? 'page' : undefined}
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex min-h-11 items-center gap-3 rounded-xl px-3 font-semibold text-[var(--plum)] hover:bg-white"
+              >
+                <Heart aria-hidden="true" size={18} /> Saved offers
               </Link>
               <Link href="/business" onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center justify-center rounded-[10px] border border-[var(--border)] bg-white px-3 font-semibold text-[var(--plum)]">
                 Business workspace

@@ -75,17 +75,16 @@ function BusinessSignInContent() {
 
   async function enterPreview(role: 'diner' | 'admin' | 'restaurant') {
     setError('')
-    const supabase = createClient()
     if (role === 'diner') {
       setClientPreviewRole(null)
       router.push('/user/offers')
       router.refresh()
       return
     }
-    await supabase.auth.signOut().catch(() => null)
-    setClientPreviewRole(role)
-    router.push(role === 'admin' ? '/admin/dashboard' : '/restaurant/overview')
-    router.refresh()
+    setClientPreviewRole(null)
+    const next = role === 'admin' ? '/admin/dashboard' : '/restaurant/overview'
+    const params = new URLSearchParams({ preview: role, next })
+    router.push(`/auth/login?${params.toString()}`)
   }
 
   async function submit(event: React.FormEvent) {
@@ -194,7 +193,7 @@ function BusinessSignInContent() {
         )}
 
         <div className="mt-6 rounded-[20px] bg-[#FBE9E5] p-5 text-sm leading-6 text-[var(--plum)]">
-          Quick workspace access: explore the diner experience, ESR Admin panel, or Restaurant Portal directly.
+          Workspace previews require an ESR administrator sign-in.
         </div>
         <div className="mt-4 flex flex-wrap gap-3">
           <button

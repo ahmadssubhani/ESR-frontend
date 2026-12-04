@@ -7,16 +7,17 @@ import { WORKSPACE_PREVIEW_COOKIE } from '@/lib/workspace-preview'
 export default async function RestaurantLayout({ children }: { children: React.ReactNode }) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) {
+  if (!user) redirect('/business')
+
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('role, restaurant_id, status')
+    .eq('id', user.id)
+    .single()
+  if (profile?.role === 'admin') {
     const previewRole = (await cookies()).get(WORKSPACE_PREVIEW_COOKIE)?.value
-    if (previewRole !== 'restaurant') redirect('/business')
+    if (previewRole !== 'restaurant') redirect('/admin/dashboard')
   } else {
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role, restaurant_id, status')
-      .eq('id', user.id)
-      .single()
-    if (profile?.role === 'admin') redirect('/admin/dashboard')
     if (!profile || profile.role !== 'restaurant' || !profile.restaurant_id) redirect('/business')
     if (profile.status === 'suspended') redirect('/business?error=suspended')
   }

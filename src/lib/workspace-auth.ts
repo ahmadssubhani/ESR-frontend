@@ -14,19 +14,15 @@ export type RestaurantSessionContext =
 export async function getAdminWorkspaceContext(): Promise<AdminSessionContext> {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) {
-    const previewRole = (await cookies()).get(WORKSPACE_PREVIEW_COOKIE)?.value
-    if (previewRole === 'admin') {
-      return { mode: 'preview', fullName: 'ESR' }
-    }
-    redirect('/business')
-  }
+  if (!user) redirect('/business')
   const { data: profile } = await supabase
     .from('profiles')
     .select('role, full_name')
     .eq('id', user.id)
     .single()
   if (profile?.role !== 'admin') redirect('/business')
+  const previewRole = (await cookies()).get(WORKSPACE_PREVIEW_COOKIE)?.value
+  if (previewRole === 'admin') return { mode: 'preview', fullName: 'ESR' }
   return {
     mode: 'live',
     supabase,
@@ -38,7 +34,13 @@ export async function getAdminWorkspaceContext(): Promise<AdminSessionContext> {
 export async function getRestaurantWorkspaceContext(): Promise<RestaurantSessionContext> {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) {
+  if (!user) redirect('/business')
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('role, restaurant_id, status, full_name')
+    .eq('id', user.id)
+    .single()
+  if (profile?.role === 'admin') {
     const previewRole = (await cookies()).get(WORKSPACE_PREVIEW_COOKIE)?.value
     if (previewRole === 'restaurant') {
       return {
@@ -47,14 +49,8 @@ export async function getRestaurantWorkspaceContext(): Promise<RestaurantSession
         fullName: PREVIEW_RESTAURANT.name,
       }
     }
-    redirect('/business')
+    redirect('/admin/dashboard')
   }
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role, restaurant_id, status, full_name')
-    .eq('id', user.id)
-    .single()
-  if (profile?.role === 'admin') redirect('/admin/dashboard')
   if (!profile || profile.role !== 'restaurant' || !profile.restaurant_id) redirect('/business')
   if (profile.status === 'suspended') redirect('/business?error=suspended')
   return {
