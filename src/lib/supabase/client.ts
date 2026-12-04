@@ -230,6 +230,7 @@ export async function getActiveOffers(categoryId?: string) {
     `)
     .gte('valid_till', new Date().toISOString())
     .eq('approval_status', true)
+    .eq('status', 'active')
 
   if (categoryId && categoryId !== 'All') {
     query = query.eq('restaurants.category_id', categoryId)

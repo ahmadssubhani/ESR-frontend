@@ -21,8 +21,8 @@
   --radius-pill: 9999px;
   --shadow-card: 0 1px 3px rgb(74 31 38 / 6%);
   --shadow-raised: 0 8px 24px rgb(74 31 38 / 10%);
-  --font-body: var(--font-geist-sans), Arial, Helvetica, sans-serif;
-  --font-heading: Georgia, "Times New Roman", serif;
+  --font-body: var(--font-dm-sans), Arial, Helvetica, sans-serif;
+  --font-heading: var(--font-fraunces), Georgia, "Times New Roman", serif;
   --space-unit: 0.25rem;
   color-scheme: light;
 }
@@ -148,8 +148,7 @@
   --shadow-lg: var(--shadow-raised);
   --shadow-xl: var(--shadow-raised);
   --shadow-2xl: var(--shadow-raised);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-dm-sans);
   --font-serif: var(--font-heading);
   --spacing: var(--space-unit);
 }

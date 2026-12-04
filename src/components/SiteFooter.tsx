@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 
 const exploreLinks = [
   { href: '/user/offers', label: 'Offers' },
@@ -17,6 +18,14 @@ const companyLinks = [
 ]
 
 export default function SiteFooter() {
+  const pathname = usePathname()
+  if (pathname === '/business') {
+    return (
+      <footer className="mt-auto border-t border-[var(--border)] bg-[var(--surface-muted)] px-4 py-6 text-center text-sm text-[var(--muted)]">
+        Pakistani dining, better together
+      </footer>
+    )
+  }
   return (
     <footer className="mt-auto border-t border-[var(--border)] bg-[var(--surface-muted)] pb-20 text-[var(--muted)] md:pb-0">
       <div className="max-w-6xl mx-auto px-4 py-12">

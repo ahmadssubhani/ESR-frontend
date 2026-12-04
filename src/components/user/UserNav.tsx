@@ -4,59 +4,154 @@ import * as Dialog from '@radix-ui/react-dialog'
 import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useState } from 'react'
 import { Bell, Menu, MessageSquare, Tag, X } from 'lucide-react'
-import { getDemoRole, subscribeToDemoRole } from '@/lib/demo-session'
-import { DEMO_USER } from '@/lib/demo-data'
+import { createClient } from '@/lib/supabase/client'
+import { getClientPreviewRole, PREVIEW_RESTAURANT, WORKSPACE_PREVIEW_EVENT } from '@/lib/workspace-preview'
 
 interface Props {
-  profile: {
-    full_name: string | null
-    image_url?: string | null
-    avatar_url?: string | null
-    role: string
-  } | null
+  profile: NavProfile | null
 }
 
-const initialNotifications = [
-  {
-    id: 'voucher-ready',
-    restaurant: 'Karachi Karahi House',
-    message: 'Visit the restaurant page to avail your 25% discount.',
-    href: '/user/offers#restaurant/demo-karachi-karahi',
-    read: false,
-  },
-  {
-    id: 'voucher-verified',
-    restaurant: 'Bun Kabab Social',
-    message: 'Your discount was verified. You saved PKR 840.',
-    read: false,
-  },
-  {
-    id: 'voucher-expired',
-    restaurant: 'Margalla Table',
-    message: 'Your voucher has expired.',
-    read: true,
-  },
-]
+type NavProfile = {
+  full_name: string | null
+  image_url?: string | null
+  avatar_url?: string | null
+  role: string
+  restaurant_id?: string | null
+  restaurant_name?: string | null
+  status?: string
+}
+
+type NotificationItem = { id: string; restaurant: string; message: string; href?: string; read: boolean }
+const initialNotifications: NotificationItem[] = []
 
 export default function UserNav({ profile }: Props) {
   const pathname = usePathname()
-  const demoRole = useSyncExternalStore(subscribeToDemoRole, getDemoRole, () => null)
-  const isSignedIn = Boolean(profile) || Boolean(demoRole)
+  const [clientProfile, setClientProfile] = useState<NavProfile | null | undefined>(undefined)
+  const [profileLoading, setProfileLoading] = useState(false)
+  const [profileLoadError, setProfileLoadError] = useState(false)
+  const navProfile = clientProfile === undefined ? profile : clientProfile
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
-  const [userName, setUserName] = useState(profile?.full_name || (demoRole ? DEMO_USER.name : 'Diner'))
+  const [userName, setUserName] = useState(profile?.full_name || 'Diner')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [notifications, setNotifications] = useState(initialNotifications)
   const unreadCount = notifications.filter((notification) => !notification.read).length
   const firstName = userName.trim().split(/\s+/)[0] || 'Account'
+  const isSignedIn = Boolean(navProfile)
+  const accountLoading = profileLoading
+
+  useEffect(() => {
+    let active = true
+    let requestId = 0
+    const supabase = createClient()
+
+    async function syncProfile(userId: string | null) {
+      const currentRequest = ++requestId
+      if (!userId) {
+        const previewRole = getClientPreviewRole()
+        if (active) {
+          if (previewRole === 'admin') {
+            setClientProfile({
+              full_name: 'ESR Admin',
+              image_url: null,
+              role: 'admin',
+              restaurant_id: null,
+              status: 'active',
+            })
+          } else if (previewRole === 'restaurant') {
+            setClientProfile({
+              full_name: PREVIEW_RESTAURANT.name,
+              image_url: null,
+              role: 'restaurant',
+              restaurant_id: PREVIEW_RESTAURANT.id,
+              restaurant_name: PREVIEW_RESTAURANT.name,
+              status: 'active',
+            })
+          } else {
+            setClientProfile(null)
+          }
+          setProfileLoading(false)
+          setProfileLoadError(false)
+        }
+        return
+      }
+
+      if (active) {
+        setProfileLoading(true)
+        setProfileLoadError(false)
+      }
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('full_name, image_url, role, restaurant_id, status')
+        .eq('id', userId)
+        .maybeSingle()
+      if (!active || currentRequest !== requestId) return
+      if (error || !data) {
+        if (error) console.error('Could not load the signed-in workspace profile:', error.message)
+        setClientProfile(null)
+        setProfileLoadError(true)
+        setProfileLoading(false)
+        return
+      }
+
+      let restaurantName: string | null = null
+      if (data.restaurant_id) {
+        const { data: restaurant, error: restaurantError } = await supabase
+          .from('restaurants')
+          .select('name')
+          .eq('id', data.restaurant_id)
+          .maybeSingle()
+        if (restaurantError) console.error('Could not load the restaurant name for the header:', restaurantError.message)
+        restaurantName = restaurant?.name || null
+      }
+      if (!active || currentRequest !== requestId) return
+      setClientProfile({ ...data, restaurant_name: restaurantName })
+      setProfileLoading(false)
+    }
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!session) {
+        void syncProfile(null)
+      } else {
+        window.setTimeout(() => {
+          if (active) void syncProfile(session.user.id)
+        }, 0)
+      }
+    })
+
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (error) {
+        if (active) {
+          console.error('Could not resolve the signed-in header session:', error.message)
+          setProfileLoadError(true)
+          setProfileLoading(false)
+        }
+        return
+      }
+      void syncProfile(data.session?.user.id || null)
+    })
+
+    const onPreviewChange = () => {
+      void supabase.auth.getSession().then(({ data }) => {
+        if (active && !data.session) void syncProfile(null)
+      })
+    }
+    window.addEventListener(WORKSPACE_PREVIEW_EVENT, onPreviewChange)
+
+    return () => {
+      active = false
+      subscription.unsubscribe()
+      window.removeEventListener(WORKSPACE_PREVIEW_EVENT, onPreviewChange)
+    }
+  }, [])
 
   useEffect(() => {
     const updateUserData = () => {
       const localAvatar = localStorage.getItem('user_avatar')
       const localName = localStorage.getItem('user_name')
-      setAvatarUrl(localAvatar || profile?.image_url || profile?.avatar_url || (demoRole === 'Diner' ? DEMO_USER.avatar : null))
-      setUserName(localName || profile?.full_name || (demoRole ? DEMO_USER.name : 'Account'))
+      setAvatarUrl(localAvatar || navProfile?.image_url || navProfile?.avatar_url || null)
+      setUserName(localName || navProfile?.full_name || 'Account')
     }
 
     updateUserData()
@@ -67,7 +162,7 @@ export default function UserNav({ profile }: Props) {
       window.removeEventListener('user-avatar-changed', updateUserData)
       window.removeEventListener('storage', updateUserData)
     }
-  }, [profile, demoRole])
+  }, [navProfile])
 
   const isDiscover = pathname === '/user/offers'
   const isFeed = pathname.startsWith('/user/foodies-feed')
@@ -178,6 +273,7 @@ export default function UserNav({ profile }: Props) {
                                 )
                               )
                             }
+
                             className="min-h-11 shrink-0 rounded-lg px-2 text-left text-sm font-bold text-[var(--crimson)] underline-offset-2 hover:underline"
                           >
                             <span className="sr-only">Mark {notification.restaurant} notification </span>
@@ -191,30 +287,46 @@ export default function UserNav({ profile }: Props) {
               </Dialog.Portal>
             </Dialog.Root>}
 
-            {isSignedIn ? (
-              <Link
-                href="/user/profile"
-                aria-label={`Account: ${userName}`}
-                className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--crimson)] px-3 text-sm font-bold text-white hover:bg-[var(--crimson-hover)]"
-              >
-                <span className="relative flex h-7 w-7 items-center justify-center overflow-hidden rounded-full bg-white/20">
-                  {avatarUrl ? (
-                    <Image
-                      src={avatarUrl}
-                      alt=""
-                      fill
-                      sizes="28px"
-                      unoptimized={avatarUrl.startsWith('data:') || avatarUrl.includes('supabase.co')}
-                      className="object-cover"
-                    />
-                  ) : (
-                    <span aria-hidden="true">{firstName.charAt(0).toUpperCase()}</span>
-                  )}
-                </span>
-                <span className="hidden max-w-36 truncate sm:inline">{firstName}</span>
-              </Link>
+            <Link href="/business" className="esr-outline-button hidden min-h-11 items-center rounded-[10px] border border-[var(--border)] bg-white px-3.5 text-sm font-semibold text-[var(--plum)] md:inline-flex">
+              Business workspace
+            </Link>
+
+            {accountLoading ? (
+              <span role="status" aria-live="polite" aria-label="Loading account" className="inline-flex min-h-11 max-w-[25vw] items-center truncate rounded-full bg-[var(--surface-muted)] px-2 text-xs font-semibold text-[var(--plum)] sm:max-w-none sm:px-3 sm:text-sm">
+                Loading…
+              </span>
+            ) : isSignedIn ? (
+              navProfile?.role === 'admin' ? (
+                <Link href="/admin/dashboard" aria-label="ESR Admin workspace" className="inline-flex min-h-11 max-w-[30vw] items-center truncate rounded-[10px] bg-[var(--crimson)] px-3.5 text-sm font-bold text-white hover:bg-[var(--crimson-hover)] sm:max-w-64">
+                  ESR · Admin
+                </Link>
+              ) : navProfile?.role === 'restaurant' && navProfile?.status !== 'suspended' ? (
+                <Link href="/restaurant/overview" aria-label={`ESR restaurant workspace: ${navProfile.restaurant_name || 'Restaurant'}`} className="inline-flex min-h-11 max-w-[30vw] min-w-0 items-center truncate rounded-[10px] bg-[var(--crimson)] px-3.5 text-sm font-bold text-white hover:bg-[var(--crimson-hover)] sm:max-w-64">
+                  ESR · {navProfile.restaurant_name || 'Restaurant'}
+                </Link>
+              ) : navProfile?.role === 'restaurant' ? (
+                <Link href="/business" aria-label="Restaurant workspace" className="inline-flex min-h-11 max-w-[30vw] min-w-0 items-center truncate rounded-[10px] bg-[var(--surface-muted)] px-3.5 text-sm font-bold text-[var(--plum)] sm:max-w-64">
+                  Suspended
+                </Link>
+              ) : (
+                <Link
+                  href="/user/profile"
+                  aria-label={`Account: ${userName}`}
+                  className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--crimson)] px-3 text-sm font-bold text-white hover:bg-[var(--crimson-hover)]"
+                >
+                  <span className="relative flex h-7 w-7 items-center justify-center overflow-hidden rounded-full bg-white/20">
+                    {avatarUrl ? (
+                      <Image src={avatarUrl} alt="" fill sizes="28px" unoptimized={avatarUrl.startsWith('data:') || avatarUrl.includes('supabase.co')} className="object-cover" />
+                    ) : (
+                      <span aria-hidden="true">{firstName.charAt(0).toUpperCase()}</span>
+                    )}
+                  </span>
+                  <span className="hidden max-w-36 truncate sm:inline">{firstName}</span>
+                </Link>
+              )
             ) : (
               <>
+                {profileLoadError && <span role="status" className="hidden text-sm font-semibold text-[var(--muted)] sm:inline">Account unavailable</span>}
                 <Link
                   href="/auth/login"
                   className="esr-outline-button hidden min-h-11 items-center rounded-full px-4 text-sm font-semibold md:inline-flex"
@@ -265,23 +377,48 @@ export default function UserNav({ profile }: Props) {
               >
                 <MessageSquare aria-hidden="true" size={18} /> Foodie Feed
               </Link>
-              {!isSignedIn && (
+              <Link href="/business" onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center justify-center rounded-[10px] border border-[var(--border)] bg-white px-3 font-semibold text-[var(--plum)]">
+                Business workspace
+              </Link>
+              {!isSignedIn && !accountLoading && (
                 <>
                   <Link
                     href="/auth/login"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="flex min-h-11 items-center rounded-xl border border-[var(--border)] px-3 font-semibold text-[var(--plum)] hover:bg-white"
+                    className="flex min-h-11 items-center justify-center rounded-full border border-[var(--border)] bg-white px-3 font-semibold text-[var(--plum)] hover:bg-[var(--surface-soft)]"
                   >
                     Login
                   </Link>
                   <Link
                     href="/auth/signup"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="esr-primary-button flex min-h-11 items-center justify-center rounded-xl px-3 font-semibold"
+                    className="esr-primary-button flex min-h-11 items-center justify-center rounded-full px-3 font-semibold"
                   >
                     Sign up
                   </Link>
                 </>
+              )}
+              {accountLoading && <p role="status" aria-live="polite" className="px-3 py-2 text-sm font-semibold text-[var(--muted)]">Loading account…</p>}
+              {!accountLoading && navProfile?.role === 'admin' && (
+                <Link href="/admin/dashboard" onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center justify-center rounded-[10px] bg-[var(--crimson)] px-3 font-bold text-white">
+                  ESR · Admin
+                </Link>
+              )}
+              {!accountLoading && navProfile?.role === 'restaurant' && navProfile?.status !== 'suspended' && (
+                <Link href="/restaurant/overview" onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center justify-center rounded-[10px] bg-[var(--crimson)] px-3 font-bold text-white">
+                  ESR · {navProfile.restaurant_name || 'Restaurant'}
+                </Link>
+              )}
+              {!accountLoading && navProfile?.role === 'restaurant' && navProfile?.status === 'suspended' && (
+                <Link href="/business" onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center justify-center rounded-[10px] bg-[var(--surface-muted)] px-3 font-bold text-[var(--plum)]">
+                  Account suspended
+                </Link>
+              )}
+              {!accountLoading && navProfile && !['admin', 'restaurant'].includes(navProfile.role) && (
+                <Link href="/user/profile" onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center gap-2 rounded-full bg-[var(--crimson)] px-3 font-bold text-white">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/20">{firstName.charAt(0).toUpperCase()}</span>
+                  {firstName}
+                </Link>
               )}
             </div>
           </nav>

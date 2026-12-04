@@ -1,11 +1,10 @@
 'use client'
 import { useState, useRef, useEffect } from 'react'
-import { X, Star, ChevronRight, ChevronLeft, Upload, Copy, Check, Ticket, Clock } from 'lucide-react'
+import { X, Star, ChevronRight, ChevronLeft, Upload, Copy, Check, Ticket } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
 import { ButtonLoader } from '@/components/ui/loader'
-import { formatVoucherCountdown, generateEsrVoucherCode } from '@/lib/esr-voucher-code'
 
 interface Props {
   id: string
@@ -33,7 +32,6 @@ export default function RedemptionFlow({ id, offer, canReview, onClose }: Props)
   const [comment, setComment] = useState('')
   const [images, setImages] = useState<File[]>([])
   const [couponCode, setCouponCode] = useState('')
-  const [voucherCountdown, setVoucherCountdown] = useState('30:00')
   const [copied, setCopied] = useState(false)
   const [termsAccepted, setTermsAccepted] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -44,17 +42,6 @@ export default function RedemptionFlow({ id, offer, canReview, onClose }: Props)
   useEffect(() => {
     sectionRef.current?.focus()
   }, [])
-
-  useEffect(() => {
-    if (step !== 'done' || !couponCode) return
-    const tick = () => {
-      setCouponCode(generateEsrVoucherCode(String(offer.id)))
-      setVoucherCountdown(formatVoucherCountdown())
-    }
-    tick()
-    const timer = window.setInterval(tick, 1000)
-    return () => window.clearInterval(timer)
-  }, [step, couponCode, offer.id])
 
   async function handleRedeem() {
     setLoading(true)
@@ -80,7 +67,7 @@ export default function RedemptionFlow({ id, offer, canReview, onClose }: Props)
         setLoading(false)
         return
       }
-      setCouponCode(generateEsrVoucherCode(String(offer.id)))
+      setCouponCode(data.voucher_code as string)
 
       if (canReview && ratings.rating_taste > 0) {
         const avg = Object.values(ratings).reduce((a, b) => a + b, 0) / 4
@@ -307,10 +294,6 @@ export default function RedemptionFlow({ id, offer, canReview, onClose }: Props)
               <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface-muted)] p-4">
                 <p className="text-[10px] font-extrabold text-gray-400 uppercase tracking-widest">Voucher code</p>
                 <p className="text-2xl font-black tracking-wider mt-1">{couponCode}</p>
-                <p className="mt-1 flex items-center justify-center gap-1 text-xs font-bold text-[var(--crimson)]">
-                  <Clock size={13} />
-                  Refreshes in {voucherCountdown}
-                </p>
                 <button
                   onClick={() => {
                     navigator.clipboard.writeText(couponCode)

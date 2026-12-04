@@ -1,6 +1,34 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { randomInt } from 'node:crypto'
 import { createClient, createAdminClient, getApiUser } from '@/lib/supabase/server'
-import { generateEsrVoucherCode } from '@/lib/esr-voucher-code'
+
+function mintVoucherCode() {
+  return `ESR-${randomInt(10_000_000, 100_000_000)}`
+}
+
+async function assignVoucherCode(admin: Awaited<ReturnType<typeof createAdminClient>>, claimId: string) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const code = mintVoucherCode()
+    const { data, error } = await admin.from('user_coupons')
+      .update({ voucher_code: code })
+      .eq('id', claimId)
+      .is('voucher_code', null)
+      .select('voucher_code')
+      .maybeSingle()
+    if (!error && data?.voucher_code) return data.voucher_code
+    if (!error) {
+      const { data: existing, error: lookupError } = await admin
+        .from('user_coupons')
+        .select('voucher_code')
+        .eq('id', claimId)
+        .single()
+      if (lookupError || !existing?.voucher_code) throw lookupError || new Error('Voucher code was not stored.')
+      return existing.voucher_code
+    }
+    if (error.code !== '23505') throw error
+  }
+  throw new Error('Could not generate a unique voucher code.')
+}
 
 export async function POST(request: NextRequest) {
   const supabase = await createClient()
@@ -11,8 +39,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Please sign in to claim this voucher.' }, { status: 401 })
   }
 
-  const body = await request.json().catch(() => ({}))
-  const offerId = body.offer_id as string | undefined
+  const body: unknown = await request.json().catch(() => null)
+  const offerId = body && typeof body === 'object' && !Array.isArray(body) && 'offer_id' in body && typeof body.offer_id === 'string'
+    ? body.offer_id
+    : ''
   if (!offerId) {
     return NextResponse.json({ error: 'offer_id is required' }, { status: 400 })
   }
@@ -20,14 +50,18 @@ export async function POST(request: NextRequest) {
   const admin = await createAdminClient()
   const { data: offer, error: offerError } = await admin
     .from('offers')
-    .select('id, name, approval_status, is_redeemable, is_bumper, valid_from, valid_till, restaurant_id')
+    .select('id, name, approval_status, status, is_redeemable, is_bumper, valid_from, valid_till, restaurant_id')
     .eq('id', offerId)
     .maybeSingle()
 
-  if (offerError || !offer) {
+  if (offerError) {
+    console.error('Claim offer lookup failed:', offerError.message)
+    return NextResponse.json({ error: 'Could not load this offer right now.' }, { status: 500 })
+  }
+  if (!offer) {
     return NextResponse.json({ error: 'Offer not found' }, { status: 404 })
   }
-  if (!offer.approval_status || !offer.is_redeemable || offer.is_bumper) {
+  if (!offer.approval_status || offer.status !== 'active' || !offer.is_redeemable || offer.is_bumper) {
     return NextResponse.json({ error: 'This offer cannot be claimed.' }, { status: 422 })
   }
 
@@ -39,12 +73,17 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'This offer has expired.' }, { status: 422 })
   }
 
-  let { data: coupons } = await admin
+  const { data: activeCoupons, error: couponLookupError } = await admin
     .from('coupons')
     .select('id, code, active')
     .eq('offer_id', offerId)
     .eq('active', true)
     .limit(1)
+  if (couponLookupError) {
+    console.error('Claim coupon lookup failed:', couponLookupError.message)
+    return NextResponse.json({ error: 'Could not prepare this voucher right now.' }, { status: 500 })
+  }
+  let coupons = activeCoupons
 
   if (!coupons?.length) {
     const { data: created, error: couponError } = await admin
@@ -67,30 +106,47 @@ export async function POST(request: NextRequest) {
   const coupon = coupons[0]
   const ago24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
 
-  const { data: existing } = await admin
+  const { data: existing, error: existingError } = await admin
     .from('user_coupons')
-    .select('id, used_at, coupon_id')
+    .select('id, used_at, coupon_id, voucher_code')
     .eq('user_id', user.id)
     .eq('offer_id', offerId)
     .gte('used_at', ago24h)
     .order('used_at', { ascending: false })
     .limit(1)
+  if (existingError) {
+    console.error('Existing claim lookup failed:', existingError.message)
+    return NextResponse.json({ error: 'Could not check your existing claims.' }, { status: 500 })
+  }
 
   if (existing?.length) {
+    let voucherCode = existing[0].voucher_code
+    if (!voucherCode) {
+      try {
+        voucherCode = await assignVoucherCode(admin, existing[0].id)
+      } catch (error) {
+        console.error('Existing claim voucher code could not be assigned:', error)
+        return NextResponse.json({ error: 'Could not load your voucher code. Please try again.' }, { status: 500 })
+      }
+    }
     return NextResponse.json({
       claimed: true,
       already_claimed: true,
-      voucher_code: generateEsrVoucherCode(offerId),
+      voucher_code: voucherCode,
       claimed_at: existing[0].used_at,
       message: 'You already claimed this voucher today. Show this code at checkout.',
     })
   }
 
-  const { count: todayCount } = await admin
+  const { count: todayCount, error: countError } = await admin
     .from('user_coupons')
     .select('id', { count: 'exact', head: true })
     .eq('user_id', user.id)
     .gte('used_at', ago24h)
+  if (countError) {
+    console.error('Daily claim count lookup failed:', countError.message)
+    return NextResponse.json({ error: 'Could not check your daily claim limit.' }, { status: 500 })
+  }
 
   if ((todayCount ?? 0) >= 5) {
     return NextResponse.json(
@@ -99,24 +155,35 @@ export async function POST(request: NextRequest) {
     )
   }
 
-  const { data: redemption, error: insertError } = await admin
-    .from('user_coupons')
-    .insert({
-      user_id: user.id,
-      coupon_id: coupon.id,
-      offer_id: offerId,
-    })
-    .select('id, used_at')
-    .single()
+  let redemption: { id: string; used_at: string; voucher_code: string | null } | null = null
+  let insertError: { message: string; code?: string } | null = null
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const result = await admin.from('user_coupons')
+      .insert({
+        user_id: user.id,
+        coupon_id: coupon.id,
+        offer_id: offerId,
+        voucher_code: mintVoucherCode(),
+      })
+      .select('id, used_at, voucher_code')
+      .single()
+    if (!result.error) {
+      redemption = result.data
+      break
+    }
+    insertError = result.error
+    if (result.error.code !== '23505') break
+  }
 
   if (insertError) {
     return NextResponse.json({ error: insertError.message }, { status: 400 })
   }
+  if (!redemption?.voucher_code) return NextResponse.json({ error: 'Could not create a voucher code.' }, { status: 500 })
 
   return NextResponse.json({
     claimed: true,
     already_claimed: false,
-    voucher_code: generateEsrVoucherCode(offerId),
+    voucher_code: redemption.voucher_code,
     claimed_at: redemption.used_at,
     message: 'Voucher claimed. Show this code at checkout.',
   })

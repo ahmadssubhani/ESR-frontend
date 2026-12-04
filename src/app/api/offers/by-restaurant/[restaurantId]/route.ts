@@ -9,6 +9,7 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ restau
     .select(`*, restaurants(id, name, cover_url, logo_url, categories(name)), reviews(rating_overall), user_coupons(id)`)
     .eq('restaurant_id', restaurantId)
     .eq('approval_status', true)
+    .eq('status', 'active')
     .order('created_at', { ascending: false })
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })

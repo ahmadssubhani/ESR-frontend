@@ -1,3 +1,4 @@
+import 'server-only'
 import { createBrowserClient, createServerClient } from '@supabase/ssr'
 import { createClient as createSupabaseJsClient } from '@supabase/supabase-js'
 import { cookies, headers } from 'next/headers'
@@ -63,30 +64,9 @@ export async function createClient() {
   })
 }
 
-// 3. Server-Side Admin Client (Bypasses RLS)
+// 3. Server-Side Admin Client (Bypasses RLS without forwarding user cookies)
 export async function createAdminClient() {
-  const cookieStore = await cookies()
-
-  return createServerClient<Database>(
-    SUPABASE_URL,
-    SUPABASE_SERVICE_ROLE_KEY,
-    {
-      cookies: {
-        getAll() {
-          return cookieStore.getAll()
-        },
-        setAll(cookiesToSet) {
-          try {
-            cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options)
-            )
-          } catch {
-            // Handled via Middleware in Server Components
-          }
-        },
-      },
-    }
-  )
+  return createServiceClient()
 }
 
 /** Service-role client with no user cookies, so RLS is actually bypassed. */

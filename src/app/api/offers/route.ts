@@ -12,6 +12,7 @@ export async function GET(request: NextRequest) {
     .from('offers')
     .select(`*, restaurants!inner(id, name, lat, lng, cover_url, logo_url, is_featured, categories(name)), reviews(rating_overall)`)
     .eq('approval_status', true)
+    .eq('status', 'active')
     .eq('is_redeemable', true)
     .eq('is_bumper', false)
     .eq('restaurants.is_active', true)
@@ -30,8 +31,14 @@ export async function POST(request: NextRequest) {
   const { data: { user } } = await getApiUser(supabase)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
+  const { data: profile } = await supabase.from('profiles').select('role, restaurant_id, status').eq('id', user.id).single()
   const body = await request.json()
+  if (!profile || !['admin', 'restaurant'].includes(profile.role) || profile.status === 'suspended') {
+    return NextResponse.json({ error: 'Workspace access required.' }, { status: 403 })
+  }
+  if (profile.role === 'restaurant' && body.restaurant_id !== profile.restaurant_id) {
+    return NextResponse.json({ error: 'You can only create offers for your restaurant.' }, { status: 403 })
+  }
   const isAdmin = profile?.role === 'admin'
   const adminClient = await createAdminClient()
   const { data, error } = await adminClient
@@ -39,6 +46,7 @@ export async function POST(request: NextRequest) {
     .insert({
       ...body,
       approval_status: isAdmin ? Boolean(body.approval_status ?? true) : false,
+      status: body.status === 'paused' ? 'paused' : 'active',
     })
     .select()
     .single()

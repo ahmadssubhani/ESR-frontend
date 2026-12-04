@@ -1,43 +1,91 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Image from 'next/image'
 import { useSearchParams, useRouter } from 'next/navigation'
-import { Heart, ChevronDown } from 'lucide-react'
+import { Heart, RefreshCw, UtensilsCrossed } from 'lucide-react'
 import { toggleSaveOffer, createClient } from '@/lib/supabase/client'
 import type { AdminAd, Offer } from '@/types/database'
+import { distanceMeters } from '@/lib/geo'
 import {
   isDbOfferId,
   readSavedOfferIds,
+  readSavedOfferSnapshots,
   writeSavedOfferIds,
   upsertSavedOfferSnapshot,
   removeSavedOfferSnapshot,
 } from '@/lib/saved-offers'
+import { CATEGORIES } from '@/lib/cities'
 import { toast } from 'sonner'
-import { PageLoader } from '@/components/ui/loader'
+import { InlineLoader, PageLoader } from '@/components/ui/loader'
 import RestaurantDetailView from '@/components/user/RestaurantDetailView'
 
+interface RestaurantRecord {
+  id: string
+  name: string
+  city?: string | null
+  address?: string | null
+  lat: number | null
+  lng: number | null
+  cover_url: string | null
+  logo_url: string | null
+  is_featured?: boolean
+  description?: string | null
+  country?: string | null
+  phone_number?: string | null
+  opening_hours?: string | null
+  website?: string | null
+  image_url?: string | null
+  tags?: string[] | null
+  restaurant_type?: string | null
+  categories: { name: string } | null
+}
+
 interface OfferWithRestaurant extends Offer {
-  restaurants: {
-    id: string
-    name: string
-    city?: string | null
-    address?: string | null
-    lat: number | null
-    lng: number | null
-    cover_url: string | null
-    logo_url: string | null
-    is_featured?: boolean
-    description?: string | null
-    country?: string | null
-    phone_number?: string | null
-    opening_hours?: string | null
-    website?: string | null
-    image_url?: string | null
-    tags?: string[] | null
-    restaurant_type?: string | null
-    categories: { name: string } | null
-  } | null
+  restaurants: RestaurantRecord | null
+}
+
+interface SearchOffer {
+  id: string
+  name: string
+  original_price: number
+  discounted_price: number
+  discount_pct: number
+  image_url: string | null
+  valid_till: string
+}
+
+interface SearchRestaurantResult {
+  id: string
+  name: string
+  address: string
+  lat: number
+  lng: number
+  distanceM?: number | null
+  rating: number | null
+  ratingCount: number | null
+  category: string
+  cuisine: string | null
+  photoUrl: string | null
+  restaurantId: string | null
+  offer: SearchOffer | null
+}
+
+interface SearchResponse {
+  query: {
+    city: string | null
+    lat?: number | null
+    lng?: number | null
+    radiusM?: number | null
+    area: string | null
+    areaResolved: boolean | null
+    category: string | null
+    q: string | null
+  }
+  results: SearchRestaurantResult[]
+  nextPageToken: string | null
+  catalogAvailable?: boolean
+  attribution: string
 }
 
 interface Props {
@@ -51,17 +99,85 @@ interface Props {
 const discountPct = (o: Offer) =>
   o.original_price > 0 ? Math.ceil(100 - (o.discounted_price / o.original_price) * 100) : 0
 
-const normalizeFilterValue = (value: string) =>
-  value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+function isWithinRadius(
+  offer: OfferWithRestaurant,
+  centre: { lat: number; lng: number },
+  radiusM: number
+) {
+  const lat = offer.restaurants?.lat
+  const lng = offer.restaurants?.lng
+  return lat != null && lng != null && distanceMeters(centre.lat, centre.lng, lat, lng) <= radiusM
+}
 
-const CUISINE_FILTERS = ['All', 'Pakistani', 'Burgers', 'Continental', 'BBQ', 'Cafés', 'Pizza']
-const CITY_FILTERS = ['All cities', 'Karachi', 'Lahore', 'Islamabad', 'Rawalpindi', 'Faisalabad', 'Multan', 'Peshawar']
+function hashId(input: string): number {
+  let h = 0
+  for (let i = 0; i < input.length; i += 1) {
+    h = (h << 5) - h + input.charCodeAt(i)
+    h |= 0
+  }
+  return Math.abs(h)
+}
 
-async function fetchNearbyRestaurants(lat: number, lng: number) {
-  const res = await fetch(`/api/restaurants/nearby?lat=${lat}&lng=${lng}&mode=nearby`)
-  const data = await res.json()
-  if (res.ok && Array.isArray(data)) return data as OfferWithRestaurant[]
-  return []
+const SEARCH_DISCOUNT_TIERS = [15, 20, 25, 30]
+const SEARCH_PRICE_OPTIONS = [1500, 1800, 2000, 2250, 2500, 3000]
+const SEARCH_SNAPSHOT_PREFIX = 'esr_search_detail_'
+
+function searchResultToOffer(result: SearchRestaurantResult, cityName: string): OfferWithRestaurant {
+  const h = hashId(result.id || result.name)
+  const restaurantKey = result.restaurantId || result.id
+  const photo = result.offer?.image_url || result.photoUrl || null
+  const rawCategory = result.cuisine || result.category || 'Restaurant'
+  const categoryName = rawCategory.charAt(0).toUpperCase() + rawCategory.slice(1)
+
+  const pct = result.offer ? result.offer.discount_pct : SEARCH_DISCOUNT_TIERS[h % SEARCH_DISCOUNT_TIERS.length]
+  const original = result.offer ? result.offer.original_price : SEARCH_PRICE_OPTIONS[(h >> 3) % SEARCH_PRICE_OPTIONS.length]
+  const discounted = result.offer
+    ? result.offer.discounted_price
+    : Math.max(500, Math.round((original * (100 - pct)) / 100 / 50) * 50)
+
+  const nowIso = new Date().toISOString()
+  const validTill = result.offer?.valid_till || '2027-12-31T23:59:59.000Z'
+
+  return {
+    id: result.offer?.id || `search-offer-${result.id}`,
+    restaurant_id: restaurantKey,
+    name: result.offer?.name || `${pct}% Off Dine-in at ${result.name}`,
+    description: `Enjoy ${pct}% off your dine-in meal at ${result.name}.`,
+    original_price: original,
+    discounted_price: discounted,
+    image_url: result.offer?.image_url || photo,
+    valid_from: nowIso,
+    valid_till: validTill,
+    discount_percent: pct,
+    minimum_bill: 1000,
+    maximum_saving: 2500,
+    status: 'active',
+    approval_status: true,
+    is_bumper: false,
+    is_redeemable: true,
+    created_at: nowIso,
+    updated_at: nowIso,
+    restaurants: {
+      id: restaurantKey,
+      name: result.name,
+      city: cityName,
+      address: result.address || cityName,
+      lat: result.lat,
+      lng: result.lng,
+      cover_url: photo,
+      logo_url: null,
+      is_featured: Boolean(result.restaurantId),
+      description: `Discover ${categoryName.toLowerCase()} flavours at ${result.name} in ${result.address || cityName}.`,
+      country: 'Pakistan',
+      phone_number: null,
+      opening_hours: '12:00–00:00',
+      website: null,
+      image_url: photo,
+      tags: ['Dine-in', 'Halal', categoryName],
+      restaurant_type: 'DINE IN & TAKE AWAY',
+      categories: { name: categoryName },
+    },
+  }
 }
 
 export default function OffersClient({ ads = [], featured = [], bumper = [], initialOffers = [], demoMode = false }: Props) {
@@ -69,49 +185,116 @@ export default function OffersClient({ ads = [], featured = [], bumper = [], ini
   const router = useRouter()
   const tabParam = searchParams.get('tab')
 
-  const [search, setSearch] = useState('')
-  const [activeCategory, setActiveCategory] = useState(tabParam || 'all')
-  const [activeCuisine, setActiveCuisine] = useState('All')
-  const [selectedCity, setSelectedCity] = useState('All cities')
-  const [browseTab, setBrowseTab] = useState<'featured' | 'nearby' | 'latest'>('featured')
+  const [location, setLocation] = useState<{ lat: number; lng: number } | null>(null)
+  const [locationStatus, setLocationStatus] = useState<'locating' | 'available' | 'error'>('locating')
+  const [locationError, setLocationError] = useState<string | null>(null)
+  const [locationAttempt, setLocationAttempt] = useState(0)
+  const [selectedCategory, setSelectedCategory] = useState<string>('')
+  const [searchInput, setSearchInput] = useState<string>('')
+  const [debouncedQuery, setDebouncedQuery] = useState<string>('')
+
+  const activeCategory = tabParam === 'saved' ? 'saved' : 'all'
   const [reviewedRestaurantIds, setReviewedRestaurantIds] = useState<Set<string>>(new Set())
   const [selectedRestaurantId, setSelectedRestaurantId] = useState<string | null>(null)
+  const [loadedDetail, setLoadedDetail] = useState<{
+    id: string
+    restaurant: RestaurantRecord
+    offers: OfferWithRestaurant[]
+    needsEnrichment?: boolean
+    failed?: boolean
+  } | null>(null)
+
   const detailScrollPosition = useRef(0)
   const openedFromDiscover = useRef(false)
   const lastRestaurantLink = useRef<HTMLAnchorElement | null>(null)
 
-  useEffect(() => {
-    const savedReviews = localStorage.getItem('esr_reviewed_restaurants')
-    if (savedReviews) {
-      try {
-        const parsed = JSON.parse(savedReviews)
-        setReviewedRestaurantIds(new Set(parsed))
-      } catch (e) {
-        console.error(e)
-      }
-    }
-  }, [])
-
-  useEffect(() => {
-    if (tabParam === 'foodies-feed') {
-      router.replace('/user/foodies-feed')
-      return
-    }
-    setActiveCategory(tabParam === 'saved' ? 'saved' : 'all')
-  }, [tabParam, router])
-
-  const [offers, setOffers] = useState<OfferWithRestaurant[]>(initialOffers)
-  const [nearbyOffers, setNearbyOffers] = useState<OfferWithRestaurant[]>([])
-  const [nearbyRestaurantsActive, setNearbyRestaurantsActive] = useState(false)
-  const [locLoading, setLocLoading] = useState(false)
-  const [locMode, setLocMode] = useState<'nearby' | null>(null)
+  const offers = initialOffers
+  const nearbyFeatured = useMemo(
+    () => (location ? featured.filter((offer) => isWithinRadius(offer, location, 500)) : []),
+    [featured, location]
+  )
+  const nearbyBumper = useMemo(
+    () => (location ? bumper.filter((offer) => isWithinRadius(offer, location, 500)) : []),
+    [bumper, location]
+  )
   const [savedOfferIds, setSavedOfferIds] = useState<Set<string>>(new Set())
   const [claimedOfferIds, setClaimedOfferIds] = useState<Set<string>>(new Set())
   const [userId, setUserId] = useState<string | null>(null)
 
+  const [searchResults, setSearchResults] = useState<SearchRestaurantResult[]>([])
+  const [catalogAvailable, setCatalogAvailable] = useState<boolean | null>(null)
+  const [nextPageToken, setNextPageToken] = useState<string | null>(null)
+  const [attribution, setAttribution] = useState<string>('')
+  const [completedRequestKey, setCompletedRequestKey] = useState<string | null>(null)
+  const [loadingMore, setLoadingMore] = useState<boolean>(false)
+  const [searchError, setSearchError] = useState<string | null>(null)
+  const [retryTrigger, setRetryTrigger] = useState<number>(0)
+
+  const loadMoreControllerRef = useRef<AbortController | null>(null)
+
+  const activeSearchQuery = useMemo(() => {
+    if (!location) return ''
+    const params = new URLSearchParams()
+    params.set('lat', location.lat.toFixed(6))
+    params.set('lng', location.lng.toFixed(6))
+    params.set('radius', '500')
+    if (selectedCategory) params.set('category', selectedCategory)
+    if (debouncedQuery) params.set('q', debouncedQuery)
+    return params.toString()
+  }, [location, debouncedQuery, selectedCategory])
+
+  const activeRequestKey = `${activeSearchQuery}|${retryTrigger}`
+  const searchLoading = activeCategory !== 'saved' && Boolean(location) && completedRequestKey !== activeRequestKey
+
   useEffect(() => {
-    setOffers(initialOffers)
-  }, [initialOffers])
+    if (!navigator.geolocation) {
+      const timer = window.setTimeout(() => {
+        setLocationStatus('error')
+        setLocationError('Location access is not available in this browser.')
+      }, 0)
+      return () => window.clearTimeout(timer)
+    }
+
+    let receivedPosition = false
+    const watchId = navigator.geolocation.watchPosition(
+      (position) => {
+        const next = { lat: position.coords.latitude, lng: position.coords.longitude }
+        setLocation((current) => {
+          if (current && distanceMeters(current.lat, current.lng, next.lat, next.lng) < 50) return current
+          return next
+        })
+        receivedPosition = true
+        setLocationStatus('available')
+        setLocationError(null)
+      },
+      (error) => {
+        if (error.code === error.PERMISSION_DENIED) {
+          setLocationError('Allow location access in your browser settings, then try again.')
+        } else if (error.code === error.POSITION_UNAVAILABLE) {
+          setLocationError('Your current location could not be determined. Check that location services are enabled.')
+        } else {
+          setLocationError('Could not get your location. Please try again.')
+        }
+        if (!receivedPosition) setLocationStatus('error')
+      },
+      { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 }
+    )
+
+    return () => navigator.geolocation.clearWatch(watchId)
+  }, [locationAttempt])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(searchInput.trim())
+    }, 400)
+    return () => window.clearTimeout(timer)
+  }, [searchInput])
+
+  useEffect(() => {
+    if (tabParam === 'foodies-feed') {
+      router.replace('/user/foodies-feed')
+    }
+  }, [tabParam, router])
 
   useEffect(() => {
     const readRestaurantHash = () => {
@@ -137,183 +320,53 @@ export default function OffersClient({ ads = [], featured = [], bumper = [], ini
   }, [])
 
   useEffect(() => {
-    if (!selectedRestaurantId) return
-    const restaurant = [...offers, ...nearbyOffers].find(
-      (offer) => offer.restaurants?.id === selectedRestaurantId
-    )?.restaurants
-    if (restaurant) document.title = `${restaurant.name} · ESR`
-  }, [nearbyOffers, offers, selectedRestaurantId])
-
-  useEffect(() => {
-    if (demoMode) return
-    const supabase = createClient()
-    const channel = supabase
-      .channel('public-offers-live')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'offers' }, async (payload) => {
-        const id =
-          (payload.new as { id?: string } | null)?.id ||
-          (payload.old as { id?: string } | null)?.id
-        if (!id) return
-        if (payload.eventType === 'DELETE') {
-          setOffers((prev) => prev.filter((offer) => offer.id !== id))
-          return
-        }
-        const { data, error } = await supabase
-          .from('offers')
-          .select(
-            '*, restaurants!inner(id, name, city, address, country, description, phone_number, opening_hours, lat, lng, cover_url, image_url, logo_url, is_featured, tags, restaurant_type, website, categories(name))'
-          )
-          .eq('id', id)
-          .eq('approval_status', true)
-          .eq('is_redeemable', true)
-          .eq('is_bumper', false)
-          .eq('restaurants.is_active', true)
-          .maybeSingle()
-        if (error) {
-          router.refresh()
-          return
-        }
-        if (!data) {
-          setOffers((prev) => prev.filter((offer) => offer.id !== id))
-          return
-        }
-        const mapped = data as OfferWithRestaurant
-        setOffers((prev) => {
-          const exists = prev.some((offer) => offer.id === mapped.id)
-          if (exists) return prev.map((offer) => (offer.id === mapped.id ? mapped : offer))
-          return [mapped, ...prev]
-        })
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'admin_ads' }, () => {
-        router.refresh()
-      })
-      .subscribe()
-
-    return () => {
-      void supabase.removeChannel(channel)
-    }
-  }, [demoMode, router])
-
-  const applyNearbyResults = (data: OfferWithRestaurant[], options?: { activate?: boolean }) => {
-    setNearbyOffers(data)
-    const shouldActivate = options?.activate !== false
-    if (!shouldActivate) return
-    setNearbyRestaurantsActive(true)
-  }
-
-  const handleLocationFilter = (
-    mode: 'nearby',
-    options?: { silent?: boolean; activateOnSuccess?: boolean; highlightChip?: boolean }
-  ) => {
-    const activateOnSuccess = options?.activateOnSuccess !== false
-    const highlightChip = options?.highlightChip ?? !options?.silent
-
-    if (highlightChip) setNearbyRestaurantsActive(true)
-
-    setLocMode(mode)
-    setLocLoading(true)
-
-    const finishWithoutLocation = (message: string) => {
-      setNearbyOffers([])
-      setNearbyRestaurantsActive(false)
-      setLocMode(null)
-      setLocLoading(false)
-      if (!options?.silent) {
-        toast.error(message)
-      }
-    }
-
-    if (demoMode) {
-      const localOffers = initialOffers.filter((offer) => offer.restaurants?.city === 'Karachi')
-      setNearbyOffers(localOffers)
-      setNearbyRestaurantsActive(true)
-      setLocMode(null)
-      setLocLoading(false)
-      toast.success(`Showing ${localOffers.length} demo restaurants in Karachi`)
-      return
-    }
-
-    const loadByCoords = async (lat: number, lng: number) => {
-      try {
-        const data = await fetchNearbyRestaurants(lat, lng)
-        applyNearbyResults(data, { activate: activateOnSuccess })
-        if (activateOnSuccess && !options?.silent) {
-          toast.success(`Found ${data.length} nearby restaurants`)
-        }
-      } catch (err) {
-        console.error('Failed to load nearby restaurants:', err)
-        setNearbyOffers([])
-        if (highlightChip || activateOnSuccess) setNearbyRestaurantsActive(false)
-        if (!options?.silent) {
-          toast.error('Could not load restaurants near you')
-        }
-      } finally {
-        setLocMode(null)
-        setLocLoading(false)
-      }
-    }
-
-    if (!navigator.geolocation) {
-      finishWithoutLocation('Location is not supported by your browser')
-      return
-    }
-
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        void loadByCoords(pos.coords.latitude, pos.coords.longitude)
-      },
-      (error) => {
-        console.warn(`Geolocation unavailable (${error.code}): ${error.message}`)
-        const message =
-          error.code === error.PERMISSION_DENIED
-            ? 'Location access denied — enable location to see nearby restaurants'
-            : 'Could not get your location — try again'
-        finishWithoutLocation(message)
-      },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
-    )
-  }
-
-  useEffect(() => {
-    if (demoMode) {
-      setSavedOfferIds(new Set(readSavedOfferIds()))
-      try {
-        const claimed: unknown = JSON.parse(localStorage.getItem('esr_demo_claimed_offers') || '[]')
-        if (Array.isArray(claimed)) {
-          setClaimedOfferIds(new Set(claimed.filter((id): id is string => typeof id === 'string')))
-        }
-        const reviewed: unknown = JSON.parse(localStorage.getItem('esr_reviewed_restaurants') || '[]')
-        if (Array.isArray(reviewed)) {
-          setReviewedRestaurantIds(new Set(reviewed.filter((id): id is string => typeof id === 'string')))
-        }
-      } catch (error) {
-        console.error('Could not read saved demo activity:', error)
-      }
-      return
-    }
-
+    let active = true
     async function loadUserData() {
+      const savedReviews = localStorage.getItem('esr_reviewed_restaurants')
+      if (savedReviews) {
+        try {
+          const parsed = JSON.parse(savedReviews)
+          if (active && Array.isArray(parsed)) setReviewedRestaurantIds(new Set(parsed))
+        } catch (e) {
+          console.error(e)
+        }
+      }
+
+      if (demoMode) {
+        if (!active) return
+        setSavedOfferIds(new Set(readSavedOfferIds()))
+        try {
+          const claimed: unknown = JSON.parse(localStorage.getItem('esr_demo_claimed_offers') || '[]')
+          if (Array.isArray(claimed)) {
+            setClaimedOfferIds(new Set(claimed.filter((id): id is string => typeof id === 'string')))
+          }
+        } catch (error) {
+          console.error('Could not read saved demo activity:', error)
+        }
+        return
+      }
+
       const localIds = readSavedOfferIds()
-      if (localIds.length > 0) {
+      if (active && localIds.length > 0) {
         setSavedOfferIds(new Set(localIds))
       }
 
       const supabase = createClient()
       const { data: { user } } = await supabase.auth.getUser()
-      if (user) {
+      if (active && user) {
         setUserId(user.id)
         const ago24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
         const [{ data }, { data: claimed }] = await Promise.all([
           supabase.from('user_offers').select('offer_id').eq('user_id', user.id),
           supabase.from('user_coupons').select('offer_id').eq('user_id', user.id).gte('used_at', ago24h),
         ])
+        if (!active) return
         if (claimed) {
           setClaimedOfferIds(new Set(claimed.map((row) => row.offer_id).filter(Boolean)))
         }
         if (data) {
           const rawOffers = data as unknown as { offer_id: string }[]
           const serverSavedIds = rawOffers.map((item) => item.offer_id)
-          // Keep locally saved nearby/live restaurants; only replace DB offer IDs from server
           const localExternalIds = readSavedOfferIds().filter((id) => !isDbOfferId(id))
           const merged = Array.from(new Set([...serverSavedIds, ...localExternalIds]))
           setSavedOfferIds(new Set(merged))
@@ -321,90 +374,224 @@ export default function OffersClient({ ads = [], featured = [], bumper = [], ini
         }
       }
     }
-    loadUserData()
+    void loadUserData()
+    return () => {
+      active = false
+    }
   }, [demoMode])
 
-  const activeOffersList = activeCategory === 'saved'
-    ? [...offers, ...nearbyOffers].filter(
-        (o, index, arr) => savedOfferIds.has(o.id) && arr.findIndex((x) => x.id === o.id) === index
-      )
-    : (nearbyRestaurantsActive ? nearbyOffers : offers)
-
-  const filtered = activeOffersList.filter((o) => {
-    const searchTerm = normalizeFilterValue(search.trim())
-    const matchesSearch =
-      !searchTerm ||
-      normalizeFilterValue(o.name).includes(searchTerm) ||
-      normalizeFilterValue(o.restaurants?.name || '').includes(searchTerm) ||
-      normalizeFilterValue(o.restaurants?.city || '').includes(searchTerm) ||
-      normalizeFilterValue(o.restaurants?.address || '').includes(searchTerm) ||
-      normalizeFilterValue(o.restaurants?.categories?.name || '').includes(searchTerm)
-    const matchesCity =
-      selectedCity === 'All cities' ||
-      normalizeFilterValue(o.restaurants?.city || '') === normalizeFilterValue(selectedCity)
-    const matchesCuisine =
-      activeCuisine === 'All' ||
-      normalizeFilterValue(o.restaurants?.categories?.name || '').includes(
-        normalizeFilterValue(activeCuisine)
-      )
-    const matchesBrowseTab =
-      browseTab !== 'featured' || Boolean(o.restaurants?.is_featured)
-
-    return matchesSearch && matchesCity && matchesCuisine && matchesBrowseTab
-  }).sort((a, b) => {
-    if (browseTab !== 'latest') return 0
-    return new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-  })
-  const filteredRestaurants = filtered.filter(
-    (offer, index, list) =>
-      list.findIndex((item) => item.restaurants?.id === offer.restaurants?.id) === index
+  const buildSearchParams = useCallback(
+    (pageToken?: string) => {
+      const params = new URLSearchParams(activeSearchQuery)
+      if (pageToken) params.set('pageToken', pageToken)
+      return params.toString()
+    },
+    [activeSearchQuery]
   )
 
-  const clearLocationFilter = () => {
-    setNearbyRestaurantsActive(false)
-    setNearbyOffers([])
-  }
+  useEffect(() => {
+    if (activeCategory === 'saved') return
 
-  const handleToggleSave = async (e: React.MouseEvent, offer: OfferWithRestaurant) => {
-    e.preventDefault()
-    e.stopPropagation()
+    loadMoreControllerRef.current?.abort()
+    loadMoreControllerRef.current = null
 
-    const offerId = offer.id
-    const isSaved = savedOfferIds.has(offerId)
-    const newSaved = new Set(savedOfferIds)
-    if (isSaved) newSaved.delete(offerId)
-    else newSaved.add(offerId)
+    if (!location) return
 
-    setSavedOfferIds(newSaved)
-    writeSavedOfferIds(Array.from(newSaved))
+    const controller = new AbortController()
+    const requestKey = activeRequestKey
 
-    if (isSaved) {
-      removeSavedOfferSnapshot(offerId)
-      toast.success('Removed from saved')
-    } else {
-      upsertSavedOfferSnapshot(offer)
-      toast.success('Saved to favourites')
+    async function runSearch() {
+      try {
+        const res = await fetch(`/api/restaurants/search?${activeSearchQuery}`, {
+          signal: controller.signal,
+        })
+        if (!res.ok) {
+          if (res.status === 429 || res.status === 502) {
+            setSearchError('Restaurant search is busy or temporarily unavailable. Please try again.')
+          } else {
+            const payload = (await res.json().catch(() => null)) as { error?: string } | null
+            setSearchError(payload?.error || 'Could not load restaurants. Please try again.')
+          }
+          setSearchResults([])
+          setNextPageToken(null)
+          setLoadingMore(false)
+          setCompletedRequestKey(requestKey)
+          return
+        }
+        const data = (await res.json()) as SearchResponse
+        setSearchResults(data.results || [])
+        setNextPageToken(data.nextPageToken ?? null)
+        setCatalogAvailable(data.catalogAvailable ?? null)
+        setAttribution(data.attribution || '')
+        setSearchError(null)
+        setLoadingMore(false)
+        setCompletedRequestKey(requestKey)
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+        if (err instanceof Error && err.name === 'AbortError') return
+        setSearchError('Could not load restaurants. Check your connection and try again.')
+        setSearchResults([])
+        setNextPageToken(null)
+        setLoadingMore(false)
+        setCompletedRequestKey(requestKey)
+      }
     }
 
-    // Only real DB offer UUIDs can be stored in user_offers
-    if (userId && isDbOfferId(offerId)) {
-      const { error } = await toggleSaveOffer(userId, offerId, isSaved)
-      if (error) {
-        // Roll back optimistic UI on DB failure
-        setSavedOfferIds(savedOfferIds)
-        writeSavedOfferIds(Array.from(savedOfferIds))
-        if (isSaved) upsertSavedOfferSnapshot(offer)
-        else removeSavedOfferSnapshot(offerId)
-        console.error('Failed to sync saved offer:', error)
-        toast.error('Could not sync save — try again')
+    void runSearch()
+    return () => {
+      controller.abort()
+    }
+  }, [activeCategory, activeRequestKey, activeSearchQuery, location])
+
+  const handleLoadMore = async () => {
+    if (!nextPageToken || loadingMore) return
+    loadMoreControllerRef.current?.abort()
+    const controller = new AbortController()
+    loadMoreControllerRef.current = controller
+    setLoadingMore(true)
+    setSearchError(null)
+
+    try {
+      const res = await fetch(`/api/restaurants/search?${buildSearchParams(nextPageToken)}`, {
+        signal: controller.signal,
+      })
+      if (!res.ok) {
+        if (res.status === 429 || res.status === 502) {
+          setSearchError('Restaurant search is busy or temporarily unavailable. Please try again.')
+        } else {
+          const payload = (await res.json().catch(() => null)) as { error?: string } | null
+          setSearchError(payload?.error || 'Could not load more restaurants. Please try again.')
+        }
+        return
+      }
+      const data = (await res.json()) as SearchResponse
+      setSearchResults((prev) => {
+        const seen = new Set(prev.map((item) => item.id))
+        const uniqueNext = (data.results || []).filter((item) => {
+          if (seen.has(item.id)) return false
+          seen.add(item.id)
+          return true
+        })
+        return [...prev, ...uniqueNext]
+      })
+      setNextPageToken(data.nextPageToken ?? null)
+      setCatalogAvailable(data.catalogAvailable ?? null)
+      if (data.attribution) setAttribution(data.attribution)
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return
+      if (err instanceof Error && err.name === 'AbortError') return
+      setSearchError('Could not load more restaurants. Check your connection and try again.')
+    } finally {
+      if (!controller.signal.aborted) {
+        setLoadingMore(false)
       }
     }
   }
 
-  const openRestaurant = (offer: OfferWithRestaurant, link?: HTMLAnchorElement) => {
-    const restaurantId = offer.restaurants?.id
-    if (!restaurantId) return
+  useEffect(() => {
+    if (!selectedRestaurantId) return
+    const existingOffer = offers.find((o) => o.restaurants?.id === selectedRestaurantId)
+    if (existingOffer?.restaurants) {
+      document.title = `${existingOffer.restaurants.name} · ESR`
+      return
+    }
+    if (loadedDetail?.id === selectedRestaurantId && !loadedDetail.needsEnrichment) {
+      document.title = `${loadedDetail.restaurant.name} · ESR`
+      return
+    }
 
+    const fromResults = searchResults.find((r) => (r.restaurantId || r.id) === selectedRestaurantId)
+    const cachedRaw = (() => {
+      try {
+        return sessionStorage.getItem(`${SEARCH_SNAPSHOT_PREFIX}${selectedRestaurantId}`)
+      } catch {
+        return null
+      }
+    })()
+
+    const isPartnerUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      selectedRestaurantId
+    )
+
+    let cancelled = false
+    async function loadRestaurantDetails() {
+      if (!isPartnerUuid) {
+        let snapshotOffer: OfferWithRestaurant | null = null
+        if (fromResults) {
+          snapshotOffer = searchResultToOffer(fromResults, '')
+        } else if (cachedRaw) {
+          try {
+            snapshotOffer = JSON.parse(cachedRaw) as OfferWithRestaurant
+          } catch {
+            snapshotOffer = null
+          }
+        }
+        if (snapshotOffer?.restaurants && !cancelled) {
+          setLoadedDetail({
+            id: selectedRestaurantId!,
+            restaurant: snapshotOffer.restaurants,
+            offers: [snapshotOffer],
+          })
+          document.title = `${snapshotOffer.restaurants.name} · ESR`
+          return
+        }
+      }
+
+      try {
+        const [restRes, offersRes] = await Promise.all([
+          fetch(`/api/restaurants/${encodeURIComponent(selectedRestaurantId!)}`),
+          fetch(`/api/offers/by-restaurant/${encodeURIComponent(selectedRestaurantId!)}`),
+        ])
+        if (!restRes.ok) throw new Error('Could not load restaurant')
+        const restData = (await restRes.json()) as RestaurantRecord
+        const offersData = offersRes.ok ? ((await offersRes.json()) as OfferWithRestaurant[]) : []
+        if (!cancelled) {
+          setLoadedDetail({ id: selectedRestaurantId!, restaurant: restData, offers: offersData })
+          document.title = `${restData.name} · ESR`
+        }
+      } catch (err) {
+        console.error('Could not load partner restaurant details:', err)
+        let fallbackOffer: OfferWithRestaurant | null = fromResults
+          ? searchResultToOffer(fromResults, '')
+          : null
+        if (!fallbackOffer && cachedRaw) {
+          try {
+            fallbackOffer = JSON.parse(cachedRaw) as OfferWithRestaurant
+          } catch {
+            fallbackOffer = null
+          }
+        }
+        if (!cancelled) {
+          setLoadedDetail({
+            id: selectedRestaurantId!,
+            restaurant: fallbackOffer?.restaurants || {
+              id: selectedRestaurantId!,
+              name: 'Restaurant',
+              lat: null,
+              lng: null,
+              cover_url: null,
+              logo_url: null,
+              categories: null,
+            },
+            offers: fallbackOffer ? [fallbackOffer] : [],
+            failed: !fallbackOffer,
+          })
+        }
+      }
+    }
+    void loadRestaurantDetails()
+    return () => {
+      cancelled = true
+    }
+  }, [loadedDetail, offers, searchResults, selectedRestaurantId])
+
+  const detailLoading = Boolean(
+    selectedRestaurantId &&
+      !offers.some((o) => o.restaurants?.id === selectedRestaurantId) &&
+      loadedDetail?.id !== selectedRestaurantId
+  )
+
+  const openRestaurantById = (restaurantId: string, link?: HTMLAnchorElement) => {
     detailScrollPosition.current = window.scrollY
     openedFromDiscover.current = true
     lastRestaurantLink.current = link || null
@@ -436,16 +623,61 @@ export default function OffersClient({ ads = [], featured = [], bumper = [], ini
     setSelectedRestaurantId(null)
   }
 
-  const allOffers = [...offers, ...nearbyOffers].filter(
-    (offer, index, list) => list.findIndex((item) => item.id === offer.id) === index
-  )
+  const handleToggleSave = async (e: React.MouseEvent, offer: OfferWithRestaurant) => {
+    e.preventDefault()
+    e.stopPropagation()
+
+    const offerId = offer.id
+    const isSaved = savedOfferIds.has(offerId)
+    const newSaved = new Set(savedOfferIds)
+    if (isSaved) newSaved.delete(offerId)
+    else newSaved.add(offerId)
+
+    setSavedOfferIds(newSaved)
+    writeSavedOfferIds(Array.from(newSaved))
+
+    if (isSaved) {
+      removeSavedOfferSnapshot(offerId)
+      toast.success('Removed from saved')
+    } else {
+      upsertSavedOfferSnapshot(offer)
+      toast.success('Saved to favourites')
+    }
+
+    if (userId && isDbOfferId(offerId)) {
+      const { error } = await toggleSaveOffer(userId, offerId, isSaved)
+      if (error) {
+        setSavedOfferIds(savedOfferIds)
+        writeSavedOfferIds(Array.from(savedOfferIds))
+        if (isSaved) upsertSavedOfferSnapshot(offer)
+        else removeSavedOfferSnapshot(offerId)
+        console.error('Failed to sync saved offer:', error)
+        toast.error('Could not sync save — try again')
+      }
+    }
+  }
+
   const selectedOffer = selectedRestaurantId
-    ? allOffers.find((offer) => offer.restaurants?.id === selectedRestaurantId)
+    ? offers.find((offer) => offer.restaurants?.id === selectedRestaurantId)
     : undefined
-  const selectedRestaurant = selectedOffer?.restaurants
+  const selectedRestaurant =
+    selectedOffer?.restaurants ||
+    (loadedDetail?.id === selectedRestaurantId ? loadedDetail.restaurant : undefined)
   const restaurantOffers = selectedRestaurant
-    ? allOffers.filter((offer) => offer.restaurants?.id === selectedRestaurant.id)
+    ? selectedOffer
+      ? offers.filter((offer) => offer.restaurants?.id === selectedRestaurant.id)
+      : loadedDetail?.id === selectedRestaurant.id
+        ? loadedDetail.offers
+        : []
     : []
+
+  if (selectedRestaurantId && detailLoading && !selectedRestaurant) {
+    return (
+      <div className="mx-auto max-w-[1140px] px-4 py-12 sm:px-6">
+        <PageLoader label="Loading restaurant details…" />
+      </div>
+    )
+  }
 
   if (selectedRestaurant) {
     return (
@@ -471,6 +703,13 @@ export default function OffersClient({ ads = [], featured = [], bumper = [], ini
       />
     )
   }
+
+  const savedOffersList =
+    activeCategory === 'saved'
+      ? [...offers, ...readSavedOfferSnapshots().map((snap) => snap.offers as unknown as OfferWithRestaurant)].filter(
+          (o, index, arr) => o && savedOfferIds.has(o.id) && arr.findIndex((x) => x?.id === o.id) === index
+        )
+      : []
 
   return (
     <div className="esr-discover relative mx-auto max-w-[1140px] space-y-8 px-4 py-6 sm:px-6 lg:py-10">
@@ -503,48 +742,21 @@ export default function OffersClient({ ads = [], featured = [], bumper = [], ini
         </div>
       </section>
 
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Restaurant listings">
-        {([
-          ['featured', 'Featured'],
-          ['nearby', 'Near me'],
-          ['latest', 'Latest discounts'],
-        ] as const).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={browseTab === id}
-            disabled={id === 'nearby' && locLoading}
-            onClick={() => {
-              setBrowseTab(id)
-              setActiveCategory('all')
-              if (id === 'nearby') {
-                handleLocationFilter('nearby')
-              } else {
-                clearLocationFilter()
-              }
-            }}
-            className={`esr-chip ${browseTab === id ? 'border-[var(--plum)] bg-[var(--plum)] text-white' : ''}`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
       {ads.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {ads.map((ad) => {
             const card = (
               <div className="relative h-36 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]">
                 {ad.image_url ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={ad.image_url} alt={ad.title} className="w-full h-full object-cover" />
+                  <img src={ad.image_url} alt={ad.title} className="h-full w-full object-cover" />
                 ) : (
                   <div className="flex h-full items-center justify-center px-4 text-center text-sm font-semibold text-[var(--plum)]">
                     {ad.title}
                   </div>
                 )}
-                <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/70 to-transparent p-3">
-                  <p className="text-white text-sm font-bold">{ad.title}</p>
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-3">
+                  <p className="text-sm font-bold text-white">{ad.title}</p>
                 </div>
               </div>
             )
@@ -559,106 +771,242 @@ export default function OffersClient({ ads = [], featured = [], bumper = [], ini
         </div>
       )}
 
-      {(featured.length > 0 || bumper.length > 0) && (
-        <DealStripCarousel featured={featured} bumper={bumper} onOpen={openRestaurant} />
+      {(nearbyFeatured.length > 0 || nearbyBumper.length > 0) && (
+        <DealStripCarousel
+          featured={nearbyFeatured}
+          bumper={nearbyBumper}
+          onOpen={(offer) => {
+            if (offer.restaurants?.id) openRestaurantById(offer.restaurants.id)
+          }}
+        />
       )}
 
-      <div className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-white sm:flex-row">
-          <div className="relative min-w-0 flex-1">
-            <label htmlFor="restaurant-search" className="sr-only">Search restaurants, cuisine, or area</label>
-            <input
-              id="restaurant-search"
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Restaurant, cuisine or area"
-              className="min-h-14 w-full border-0 bg-transparent px-4 py-3 text-base font-normal text-[var(--foreground)] placeholder:text-[var(--muted)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--crimson)]"
-            />
+      {activeCategory !== 'saved' && (
+        <>
+          <div className="flex min-w-0 flex-col gap-2 overflow-hidden rounded-2xl border border-[var(--border)] bg-white p-1.5 transition-colors focus-within:border-[var(--crimson)] sm:flex-row sm:items-center">
+            <div className="relative min-w-0 flex-1">
+              <label htmlFor="restaurant-search" className="sr-only">
+                Search restaurants, dishes, or cuisine
+              </label>
+              <input
+                id="restaurant-search"
+                type="search"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Search restaurants or dishes (e.g. biryani, kababjees)"
+                className="min-h-12 w-full rounded-xl border-0 bg-transparent px-3.5 py-2.5 text-base font-normal text-[var(--foreground)] placeholder:text-[var(--muted)] focus:outline-none focus-visible:!outline-none focus-visible:ring-0"
+              />
+            </div>
+
           </div>
-          <div className="relative m-1.5 rounded-xl bg-[var(--surface-muted)] sm:ml-0 sm:rounded-l-none">
-            <label htmlFor="restaurant-city" className="sr-only">Filter by city</label>
-            <select
-              id="restaurant-city"
-              value={selectedCity}
-              onChange={(event) => setSelectedCity(event.target.value)}
-              className="h-full min-h-12 w-full appearance-none rounded-xl border-0 bg-transparent py-3 pl-4 pr-10 text-sm font-medium text-[var(--plum)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--crimson)] sm:w-48"
+          <p className="mt-2 text-sm text-[var(--muted)]" aria-live="polite">
+            {location
+              ? locationError || (locationStatus === 'locating'
+                ? 'Updating your live location…'
+                : 'Using your live location · showing restaurants within 500 m')
+              : 'Allow location access to find restaurants within 500 m of you.'}
+          </p>
+
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by food category">
+            <button
+              type="button"
+              aria-pressed={selectedCategory === ''}
+              onClick={() => setSelectedCategory('')}
+              className={`esr-chip ${selectedCategory === '' ? 'border-[var(--plum)] bg-[var(--plum)] text-white' : ''}`}
             >
-              {CITY_FILTERS.map((city) => <option key={city} value={city}>{city}</option>)}
-            </select>
-            <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[var(--plum)]" size={16} />
+              All
+            </button>
+            {CATEGORIES.map((category) => (
+              <button
+                key={category.slug}
+                type="button"
+                aria-pressed={selectedCategory === category.slug}
+                onClick={() => setSelectedCategory(category.slug)}
+                className={`esr-chip ${selectedCategory === category.slug ? 'border-[var(--plum)] bg-[var(--plum)] text-white' : ''}`}
+              >
+                {category.label}
+              </button>
+            ))}
           </div>
-      </div>
+        </>
+      )}
 
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by cuisine">
-        {CUISINE_FILTERS.map((cuisine) => (
-          <button
-            key={cuisine}
-            type="button"
-            aria-pressed={activeCuisine === cuisine}
-            onClick={() => setActiveCuisine(cuisine)}
-            className={`esr-chip ${activeCuisine === cuisine ? 'border-[var(--plum)] bg-[var(--plum)] text-white' : ''}`}
-          >
-            {cuisine}
-          </button>
-        ))}
-      </div>
-
-      {(activeCategory === 'all' || activeCategory === 'saved' || nearbyRestaurantsActive) && (
+      {activeCategory === 'saved' ? (
         <section className="pt-2">
           <div className="mb-5">
-            <p className="esr-eyebrow">Local flavours, lovely savings</p>
-            <h2 className="esr-serif mt-2 text-3xl font-normal sm:text-4xl">Find a table worth sharing.</h2>
-            <span aria-live="polite" aria-atomic="true" className="sr-only">
-              {filteredRestaurants.length} matching restaurants
-            </span>
-            <span aria-hidden="true" className="mt-3 inline-flex rounded-full bg-[var(--surface-muted)] px-3 py-1 text-sm font-medium text-[var(--plum)]">
-              {filteredRestaurants.length} restaurants
-            </span>
+            <p className="esr-eyebrow">Your shortlist</p>
+            <h2 className="esr-serif mt-2 text-3xl font-normal sm:text-4xl">Saved offers</h2>
           </div>
-
-          {locLoading && locMode ? (
-            <PageLoader
-              label={
-                locMode === 'nearby'
-                  ? 'Finding restaurants near you…'
-                  : 'Loading restaurants…'
-              }
-            />
-          ) : filteredRestaurants.length === 0 ? (
+          {savedOffersList.length === 0 ? (
             <div aria-live="polite" className="rounded-3xl border border-dashed border-[var(--border)] bg-white/70 py-16 text-center">
               <div className="mb-3 text-5xl" aria-hidden="true">🍽️</div>
-              <p className="font-semibold text-[var(--plum)]">
-                {activeCategory === 'saved' ? 'You have not saved any offers yet.' : 'No restaurants match your filters.'}
-              </p>
-              {activeCategory !== 'saved' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearch('')
-                    setSelectedCity('All cities')
-                    setActiveCuisine('All')
-                    setBrowseTab('featured')
-                    clearLocationFilter()
-                  }}
-                  className="esr-primary-button mt-4 px-5 py-2.5"
-                >
-                  Reset filters
-                </button>
-              )}
+              <p className="font-semibold text-[var(--plum)]">You have not saved any offers yet.</p>
             </div>
           ) : (
             <div className="grid auto-rows-fr grid-cols-1 gap-7 sm:grid-cols-2 lg:grid-cols-3">
-              {filteredRestaurants.map((offer) => (
+              {savedOffersList.map((offer) => (
                 <OfferCard
                   key={offer.id}
                   offer={offer}
                   discountPct={discountPct(offer)}
                   isSaved={savedOfferIds.has(offer.id)}
                   onToggleSave={(e) => handleToggleSave(e, offer)}
-                  onOpen={(event) => openRestaurant(offer, event.currentTarget)}
+                  onOpen={(event) => {
+                    if (offer.restaurants?.id) openRestaurantById(offer.restaurants.id, event.currentTarget)
+                  }}
                 />
               ))}
             </div>
+          )}
+        </section>
+      ) : (
+        <section className="pt-2">
+          <div className="mb-5">
+            <p className="esr-eyebrow">Nearby restaurants</p>
+            <h2 className="esr-serif mt-2 text-3xl font-normal sm:text-4xl">
+              Restaurants within 500 m
+            </h2>
+            <span aria-live="polite" aria-atomic="true" className="sr-only">
+              {searchResults.length} restaurants shown
+            </span>
+            {!searchLoading && !searchError && (
+              <span aria-hidden="true" className="mt-3 inline-flex rounded-full bg-[var(--surface-muted)] px-3 py-1 text-sm font-medium text-[var(--plum)]">
+                {searchResults.length} {searchResults.length === 1 ? 'restaurant' : 'restaurants'}
+              </span>
+            )}
+          </div>
+
+          {catalogAvailable === false && (
+            <p role="status" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              ESR&apos;s restaurant catalog is unavailable, so these are Geoapify results only. Some nearby restaurants may be missing.
+            </p>
+          )}
+
+          {searchLoading ? (
+            <PageLoader label="Finding restaurants near you…" />
+          ) : !location && locationStatus === 'locating' ? (
+            <PageLoader label="Requesting your location…" />
+          ) : !location ? (
+            <div role="alert" className="rounded-3xl border border-[var(--border)] bg-white p-8 text-center">
+              <p className="font-semibold text-[var(--plum)]">
+                {locationError || 'Your location is needed to search nearby restaurants.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setLocationStatus('locating')
+                  setLocationError(null)
+                  setLocationAttempt((attempt) => attempt + 1)
+                }}
+                className="esr-primary-button mt-4 inline-flex min-h-11 items-center gap-2 px-5 py-2.5 text-sm"
+              >
+                <RefreshCw aria-hidden="true" size={16} />
+                Enable location
+              </button>
+            </div>
+          ) : searchError && searchResults.length === 0 ? (
+            <div role="alert" className="rounded-3xl border border-[var(--border)] bg-white p-8 text-center">
+              <p className="font-semibold text-[var(--plum)]">{searchError}</p>
+              <button
+                type="button"
+                onClick={() => setRetryTrigger((n) => n + 1)}
+                className="esr-primary-button mt-4 inline-flex min-h-11 items-center gap-2 px-5 py-2.5 text-sm"
+              >
+                <RefreshCw aria-hidden="true" size={16} />
+                Try again
+              </button>
+            </div>
+          ) : searchResults.length === 0 ? (
+            <div aria-live="polite" className="rounded-3xl border border-dashed border-[var(--border)] bg-white/70 py-16 text-center">
+              <div className="mb-3 text-5xl" aria-hidden="true">🍽️</div>
+              <p className="font-semibold text-[var(--plum)]">No restaurants found in this area</p>
+              {(selectedCategory || debouncedQuery) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategory('')
+                    setSearchInput('')
+                    setDebouncedQuery('')
+                  }}
+                  className="esr-primary-button mt-4 px-5 py-2.5 text-sm"
+                >
+                  Reset filters
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="grid auto-rows-fr grid-cols-1 gap-7 sm:grid-cols-2 lg:grid-cols-3">
+                {searchResults.map((result) => {
+                  const mappedOffer = searchResultToOffer(result, result.address ? '' : 'Near you')
+                  const targetId = mappedOffer.restaurants?.id || result.id
+                  return (
+                    <OfferCard
+                      key={result.id}
+                      offer={mappedOffer}
+                      discountPct={discountPct(mappedOffer)}
+                      isSaved={savedOfferIds.has(mappedOffer.id)}
+                      showOfferDetails={Boolean(result.offer)}
+                      distanceM={result.distanceM}
+                      onToggleSave={(e) => void handleToggleSave(e, mappedOffer)}
+                      onOpen={(event) => {
+                        try {
+                          sessionStorage.setItem(
+                            `${SEARCH_SNAPSHOT_PREFIX}${targetId}`,
+                            JSON.stringify(mappedOffer)
+                          )
+                        } catch {
+                          // ignore storage quota failures
+                        }
+                        if (mappedOffer.restaurants) {
+                          setLoadedDetail({
+                            id: targetId,
+                            restaurant: mappedOffer.restaurants,
+                            offers: [mappedOffer],
+                            needsEnrichment: Boolean(result.restaurantId),
+                          })
+                        }
+                        openRestaurantById(targetId, event.currentTarget)
+                      }}
+                    />
+                  )
+                })}
+              </div>
+
+              {searchError && (
+                <div role="alert" className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-white p-4">
+                  <p className="text-sm font-semibold text-[var(--plum)]">{searchError}</p>
+                  <button
+                    type="button"
+                    onClick={() => void handleLoadMore()}
+                    className="esr-primary-button inline-flex min-h-10 items-center gap-2 px-4 text-sm"
+                  >
+                    <RefreshCw aria-hidden="true" size={15} />
+                    Retry
+                  </button>
+                </div>
+              )}
+
+              {nextPageToken !== null && (
+                <div className="mt-8 flex justify-center">
+                  {loadingMore ? (
+                    <InlineLoader label="Loading more restaurants…" />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleLoadMore()}
+                      className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[var(--border)] bg-white px-6 py-2.5 text-sm font-semibold text-[var(--plum)] transition-colors hover:bg-[var(--surface-soft)]"
+                    >
+                      Load more
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {attribution && (
+                <p className="mt-6 text-center text-sm text-[var(--muted)]">{attribution}</p>
+              )}
+            </>
           )}
         </section>
       )}
@@ -718,38 +1066,34 @@ function DealStripCarousel({
 
 function OfferCard({
   offer,
-  discountPct,
+  discountPct: pct,
   isSaved,
+  showOfferDetails = true,
+  distanceM,
   onToggleSave,
   onOpen,
 }: {
   offer: OfferWithRestaurant
   discountPct: number
   isSaved?: boolean
+  showOfferDetails?: boolean
+  distanceM?: number | null
   onToggleSave?: (e: React.MouseEvent) => void
   onOpen: (event: React.MouseEvent<HTMLAnchorElement>) => void
 }) {
   const restaurantName = offer.restaurants?.name || offer.name
-  const demoImage: Record<string, string> = {
-    'demo-karachi-karahi': 'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=1200&q=85',
-    'demo-bun-kabab': 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=1200&q=85',
-    'demo-lahori-dastarkhwan': 'https://images.unsplash.com/photo-1579751626657-72bc17010498?auto=format&fit=crop&w=1200&q=85',
-    'demo-oven-story': 'https://images.unsplash.com/photo-1571407970349-bc81e7e96d47?auto=format&fit=crop&w=1200&q=85',
-  }
-  const assignedImage = demoImage[offer.restaurant_id] ||
+  const assignedImage =
     offer.restaurants?.cover_url ||
     offer.restaurants?.logo_url ||
     offer.image_url ||
     null
-  const needsUnoptimized =
-    Boolean(assignedImage) &&
-    (assignedImage!.startsWith('/api/') ||
-      assignedImage!.includes('maps.googleapis.com') ||
-      assignedImage!.includes('places.googleapis.com') ||
-      assignedImage!.includes('commons.wikimedia.org'))
 
   const cuisine = offer.restaurants?.categories?.name || 'Restaurant'
-  const locationLine = `${cuisine} · ${offer.restaurants?.address || offer.restaurants?.city || ''}${offer.restaurants?.address && offer.restaurants?.city ? `, ${offer.restaurants.city}` : ''}`
+  const rawAddress = offer.restaurants?.address || ''
+  const rawCity = offer.restaurants?.city || ''
+  const showCity = Boolean(rawCity) && !rawAddress.toLowerCase().includes(rawCity.toLowerCase())
+  const placeLabel = rawAddress ? `${rawAddress}${showCity ? `, ${rawCity}` : ''}` : rawCity
+  const locationLine = placeLabel ? `${cuisine} · ${placeLabel}` : cuisine
 
   return (
     <article className="esr-restaurant-card group relative flex h-full flex-col overflow-hidden rounded-[19px] border border-[var(--border)] bg-white">
@@ -769,26 +1113,38 @@ function OfferCard({
               alt={`Food at ${restaurantName}`}
               fill
               sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 360px"
-              unoptimized={needsUnoptimized}
+              unoptimized
               className="object-cover"
             />
           ) : (
-            <div className="absolute inset-0 grid place-items-center text-4xl text-[var(--muted)]" aria-hidden="true">
-              {restaurantName.charAt(0).toUpperCase()}
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-5 text-center text-[var(--muted)]">
+              <UtensilsCrossed aria-hidden="true" size={34} strokeWidth={1.6} />
+              <span className="esr-serif text-2xl text-[var(--plum)]">{restaurantName}</span>
             </div>
           )}
-          <span className="absolute bottom-3 left-3 rounded-full bg-[var(--surface-muted)] px-3 py-2 text-xs font-semibold tracking-wide text-[var(--plum)]">
-            {discountPct}% OFF · DINE-IN
-          </span>
+          {showOfferDetails && (
+            <span className="absolute bottom-3 left-3 rounded-full bg-[var(--surface-muted)] px-3 py-2 text-xs font-semibold tracking-wide text-[var(--plum)]">
+              {pct}% OFF · DINE-IN
+            </span>
+          )}
         </div>
         <div className="flex flex-1 flex-col px-5 pb-4 pt-4">
           <h3 className="esr-serif text-2xl font-normal leading-snug">{restaurantName}</h3>
-          <p className="mt-1 min-h-6 text-sm leading-6 text-[var(--muted)]">{locationLine}</p>
+          <p className="mt-1 line-clamp-2 min-h-6 text-sm leading-6 text-[var(--muted)]">{locationLine}</p>
+          {typeof distanceM === 'number' && (
+            <p className="mt-1 text-sm font-medium text-[var(--plum)]">
+              {distanceM} m away
+            </p>
+          )}
           <div className="mt-auto flex min-h-14 items-center justify-between gap-3 border-t border-dashed border-[var(--border)] pt-3">
-            <span className="text-sm font-semibold text-[var(--crimson)]">
-              Approx. PKR {offer.discounted_price.toLocaleString('en-US')} / person
+            {showOfferDetails && (
+              <span className="text-sm font-semibold text-[var(--crimson)]">
+                Approx. PKR {offer.discounted_price.toLocaleString('en-US')} / person
+              </span>
+            )}
+            <span className="shrink-0 whitespace-nowrap text-sm font-semibold text-[var(--crimson)]">
+              Explore ↗
             </span>
-            <span className="shrink-0 text-sm font-semibold text-[var(--crimson)]">Explore ↗</span>
           </div>
         </div>
       </a>

@@ -12,11 +12,13 @@ export type Database = {
           location: string | null
           image_url: string | null
           registration_code: string | null
-          role: 'customer' | 'owner' | 'admin'
+          role: 'customer' | 'diner' | 'owner' | 'restaurant' | 'admin'
+          restaurant_id: string | null
+          status: 'active' | 'suspended'
           created_at: string
           updated_at: string
         }
-        Insert: Omit<Database['public']['Tables']['profiles']['Row'], 'created_at' | 'updated_at'> & {
+        Insert: Pick<Database['public']['Tables']['profiles']['Row'], 'id'> & Partial<Omit<Database['public']['Tables']['profiles']['Row'], 'id'>> & {
           created_at?: string
           updated_at?: string
         }
@@ -37,6 +39,10 @@ export type Database = {
           description: string | null
           address: string | null
           city: string | null
+          area: string | null
+          category_names: string[]
+          average_spend: number | null
+          amenities: string[]
           country: string | null
           zip_code: string | null
           phone_number: string | null
@@ -91,16 +97,24 @@ export type Database = {
           image_url: string | null
           valid_from: string
           valid_till: string
+          discount_percent: number | null
+          minimum_bill: number | null
+          maximum_saving: number | null
+          status: 'active' | 'paused'
           approval_status: boolean
           is_bumper: boolean
           is_redeemable: boolean
           created_at: string
           updated_at: string
         }
-        Insert: Omit<Database['public']['Tables']['offers']['Row'], 'id' | 'created_at' | 'updated_at'> & {
+        Insert: Omit<Database['public']['Tables']['offers']['Row'], 'id' | 'created_at' | 'updated_at' | 'discount_percent' | 'minimum_bill' | 'maximum_saving' | 'status'> & {
           id?: string
           created_at?: string
           updated_at?: string
+          discount_percent?: number | null
+          minimum_bill?: number | null
+          maximum_saving?: number | null
+          status?: 'active' | 'paused'
         }
         Update: Partial<Database['public']['Tables']['offers']['Row']>
         Relationships: [
@@ -142,9 +156,22 @@ export type Database = {
           coupon_id: string
           offer_id: string
           used_at: string
+          status: 'issued' | 'verified' | 'expired'
+          voucher_code: string | null
+          bill_amount: number | null
+          saving_amount: number | null
+          verified_at: string | null
+          verified_by: string | null
         }
-        Insert: Omit<Database['public']['Tables']['user_coupons']['Row'], 'id' | 'used_at'>
-        Update: never
+        Insert: Pick<Database['public']['Tables']['user_coupons']['Row'], 'user_id' | 'coupon_id' | 'offer_id'> & {
+          status?: 'issued' | 'verified' | 'expired'
+          voucher_code?: string | null
+          bill_amount?: number | null
+          saving_amount?: number | null
+          verified_at?: string | null
+          verified_by?: string | null
+        }
+        Update: Partial<Pick<Database['public']['Tables']['user_coupons']['Row'], 'status' | 'voucher_code' | 'bill_amount' | 'saving_amount' | 'verified_at' | 'verified_by'>>
         Relationships: [
           {
             foreignKeyName: 'user_coupons_user_id_fkey'
@@ -165,6 +192,79 @@ export type Database = {
             columns: ['offer_id']
             isOneToOne: false
             referencedRelation: 'offers'
+            referencedColumns: ['id']
+          },
+        ]
+      }
+      restaurant_users: {
+        Row: {
+          id: string
+          profile_id: string
+          restaurant_id: string
+          status: 'active' | 'suspended'
+          created_at: string
+          updated_at: string
+        }
+        Insert: Pick<Database['public']['Tables']['restaurant_users']['Row'], 'profile_id' | 'restaurant_id'> & Partial<Pick<Database['public']['Tables']['restaurant_users']['Row'], 'id' | 'status' | 'created_at' | 'updated_at'>>
+        Update: Partial<Pick<Database['public']['Tables']['restaurant_users']['Row'], 'status' | 'restaurant_id' | 'updated_at'>>
+        Relationships: []
+      }
+      menu_items: {
+        Row: {
+          id: string
+          restaurant_id: string
+          name: string
+          description: string | null
+          price: number
+          category: string | null
+          photo_url: string | null
+          available: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: Omit<Database['public']['Tables']['menu_items']['Row'], 'id' | 'created_at' | 'updated_at'> & Partial<Pick<Database['public']['Tables']['menu_items']['Row'], 'id' | 'created_at' | 'updated_at'>>
+        Update: Partial<Omit<Database['public']['Tables']['menu_items']['Row'], 'id' | 'created_at'>>
+        Relationships: []
+      }
+      restaurant_images: {
+        Row: {
+          id: string
+          restaurant_id: string
+          image_url: string
+          storage_path: string | null
+          cover: boolean
+          sort_order: number
+          created_at: string
+        }
+        Insert: Omit<Database['public']['Tables']['restaurant_images']['Row'], 'id' | 'created_at'> & Partial<Pick<Database['public']['Tables']['restaurant_images']['Row'], 'id' | 'created_at'>>
+        Update: Partial<Omit<Database['public']['Tables']['restaurant_images']['Row'], 'id' | 'created_at'>>
+        Relationships: []
+      }
+      review_responses: {
+        Row: {
+          id: string
+          review_id: string
+          restaurant_id: string
+          responder_id: string | null
+          response: string
+          created_at: string
+          updated_at: string
+        }
+        Insert: Pick<Database['public']['Tables']['review_responses']['Row'], 'review_id' | 'restaurant_id' | 'response'> & Partial<Pick<Database['public']['Tables']['review_responses']['Row'], 'id' | 'responder_id' | 'created_at' | 'updated_at'>>
+        Update: Partial<Pick<Database['public']['Tables']['review_responses']['Row'], 'response' | 'updated_at' | 'responder_id'>>
+        Relationships: [
+          {
+            foreignKeyName: 'review_responses_review_id_fkey'
+            columns: ['review_id']
+            isOneToOne: true
+            referencedRelation: 'reviews'
+            referencedColumns: ['id']
+          },
+          {
+            foreignKeyName: 'review_responses_restaurant_id_fkey'
+            columns: ['restaurant_id']
+            isOneToOne: false
+            referencedRelation: 'restaurants'
             referencedColumns: ['id']
           },
         ]

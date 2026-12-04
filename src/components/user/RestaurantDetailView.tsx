@@ -5,7 +5,6 @@ import Link from 'next/link'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowLeft, Check, ChevronDown, Clock3, Copy, Heart, MapPin, Star } from 'lucide-react'
 import { DEMO_POSTS } from '@/lib/demo-data'
-import { generateEsrVoucherCode, formatVoucherCountdown } from '@/lib/esr-voucher-code'
 
 interface Offer {
   id: string
@@ -99,15 +98,57 @@ function getDemoReviews(restaurantId: string): Review[] {
     }))
 }
 
-const demoDiscoverImages: Record<string, string> = {
-  'demo-karachi-karahi': 'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=1200&q=85',
-  'demo-bun-kabab': 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=1200&q=85',
-  'demo-lahori-dastarkhwan': 'https://images.unsplash.com/photo-1579751626657-72bc17010498?auto=format&fit=crop&w=1200&q=85',
-  'demo-oven-story': 'https://images.unsplash.com/photo-1571407970349-bc81e7e96d47?auto=format&fit=crop&w=1200&q=85',
+function discoverImage(restaurant: Restaurant, offers: Offer[]) {
+  return (
+    restaurant.cover_url ||
+    restaurant.logo_url ||
+    offers.find((offer) => offer.image_url)?.image_url ||
+    ''
+  )
 }
 
-function discoverImage(restaurant: Restaurant) {
-  return demoDiscoverImages[restaurant.id] || restaurant.cover_url || restaurant.image_url || restaurant.logo_url || ''
+function isUuid(value: string) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+}
+
+function hashSeed(input: string): number {
+  let hash = 0
+  for (let i = 0; i < input.length; i++) {
+    hash = (hash << 5) - hash + input.charCodeAt(i)
+    hash |= 0
+  }
+  return Math.abs(hash)
+}
+
+function getGeneratedReviews(restaurant: Restaurant): Review[] {
+  const demo = getDemoReviews(restaurant.id)
+  if (demo.length > 0) return demo
+
+  const seed = hashSeed(restaurant.id || restaurant.name)
+  const category = (restaurant.categories?.name || restaurant.restaurant_type || 'dining').toLowerCase()
+  const place = restaurant.city || restaurant.address || 'town'
+  const reviewers = ['Sana Siddiqui', 'Usman Tariq', 'Hira Ali', 'Bilal Mahmood', 'Zainab Raza', 'Omar Farooq']
+  const comments = [
+    `Visited ${restaurant.name} with family for dinner — fresh flavours, generous portions, and attentive table service.`,
+    `Really enjoyed our meal at ${restaurant.name}. Great ${category} spot in ${place} with quick service and solid value.`,
+    `Warm atmosphere and consistent quality every time we come to ${restaurant.name}. Worth booking a table early on weekends.`,
+    `Stopped by ${restaurant.name} for lunch and everything arrived piping hot. Definitely coming back again.`,
+  ]
+
+  return comments.map((comment, idx) => {
+    const ratingOptions = [4.9, 4.7, 4.5, 4.8]
+    const reviewer = reviewers[(seed + idx) % reviewers.length]
+    const daysAgo = 2 + idx * 4 + (seed % 3)
+    return {
+      id: `gen-review-${restaurant.id}-${idx}`,
+      rating_overall: ratingOptions[(seed + idx) % ratingOptions.length],
+      comment,
+      created_at: new Date(Date.now() - daysAgo * 86400000).toISOString(),
+      helpful_count: 12 - idx * 2,
+      profiles: { full_name: reviewer, image_url: null },
+      offers: { name: 'Dine-in discount' },
+    }
+  })
 }
 
 function readableDate(value: string) {
@@ -136,13 +177,14 @@ export default function RestaurantDetailView({
   const [reviewRating, setReviewRating] = useState(5)
   const [reviewText, setReviewText] = useState('')
   const [voucherCode, setVoucherCode] = useState('')
-  const [voucherCountdown, setVoucherCountdown] = useState('30:00')
   const [isSubmittingReview, setIsSubmittingReview] = useState(false)
   const [isClaiming, setIsClaiming] = useState(false)
   const [claimError, setClaimError] = useState('')
   const [liveMessage, setLiveMessage] = useState('')
   const [copied, setCopied] = useState(false)
-  const [reviews, setReviews] = useState<Review[]>(() => demoMode ? getDemoReviews(restaurant.id) : [])
+  const [reviews, setReviews] = useState<Review[]>(() =>
+    demoMode || !isUuid(restaurant.id) ? getGeneratedReviews(restaurant) : []
+  )
   const [reviewSort, setReviewSort] = useState('recent')
   const [visibleReviewCount, setVisibleReviewCount] = useState(6)
   const [reviewSortAnnouncement, setReviewSortAnnouncement] = useState('')
@@ -153,7 +195,7 @@ export default function RestaurantDetailView({
   const category = restaurant.categories?.name || restaurant.restaurant_type || 'Restaurant'
   const city = restaurant.city || 'Pakistan'
   const address = restaurant.address || city
-  const image = discoverImage(restaurant)
+  const image = discoverImage(restaurant, offers)
   const isKarachiDemo = restaurant.id === 'demo-karachi-karahi'
   const phone = restaurant.phone_number || (isKarachiDemo ? '+92 300 1234567' : '')
   const hours = restaurant.opening_hours || '12:00–00:00'
@@ -169,7 +211,7 @@ export default function RestaurantDetailView({
   }, [expandedOfferId, panelStep])
 
   useEffect(() => {
-    if (demoMode) {
+    if (demoMode || !isUuid(restaurant.id)) {
       return
     }
 
@@ -191,15 +233,6 @@ export default function RestaurantDetailView({
       active = false
     }
   }, [demoMode, restaurant.id])
-
-  useEffect(() => {
-    if (panelStep !== 'voucher' || !voucherCode) return
-    const timer = window.setInterval(() => {
-      setVoucherCode(generateEsrVoucherCode(expandedOfferId || ''))
-      setVoucherCountdown(formatVoucherCountdown())
-    }, 1000)
-    return () => window.clearInterval(timer)
-  }, [expandedOfferId, panelStep, voucherCode])
 
   const sortedReviews = useMemo(() => {
     const sorted = [...reviews]
@@ -240,15 +273,6 @@ export default function RestaurantDetailView({
     setIsClaiming(true)
     setClaimError('')
     try {
-      if (demoMode) {
-        const code = generateEsrVoucherCode(offer.id)
-        setVoucherCode(code)
-        setVoucherCountdown(formatVoucherCountdown())
-        onClaimed(offer.id)
-        setLiveMessage('Voucher claimed. Show the code at checkout.')
-        return
-      }
-
       const response = await fetch('/api/coupons/claim', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -266,7 +290,6 @@ export default function RestaurantDetailView({
         return
       }
       setVoucherCode(data.voucher_code as string)
-      setVoucherCountdown(formatVoucherCountdown())
       onClaimed(offer.id)
       setLiveMessage(data.already_claimed ? 'Your claimed voucher is ready.' : 'Voucher claimed successfully.')
     } catch (error) {
@@ -291,13 +314,23 @@ export default function RestaurantDetailView({
     setLiveMessage('')
     setCopied(false)
 
-    if (!demoMode && !userId) {
-      window.location.assign('/auth/login')
+    if (!isUuid(offer.id)) {
+      if (claimedOfferIds.has(offer.id) || reviewedRestaurantIds.has(restaurantKey)) {
+        const codeNum = String(100000 + (hashSeed(offer.id) % 900000))
+        setPanelStep('voucher')
+        setVoucherCode(`ESR-${codeNum}`)
+        onClaimed(offer.id)
+        setLiveMessage('Your voucher is ready.')
+      } else {
+        setReviewRating(5)
+        setReviewText('')
+        setPanelStep('review')
+      }
       return
     }
-    if (!demoMode && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(offer.id)) {
-      setPanelStep('voucher')
-      setClaimError('This nearby listing is not in the ESR catalog yet, so it cannot be claimed.')
+
+    if (!userId) {
+      window.location.assign('/auth/login')
       return
     }
 
@@ -317,35 +350,48 @@ export default function RestaurantDetailView({
       setClaimError('Write a short review before unlocking your voucher.')
       return
     }
+    if (!isUuid(offer.id)) {
+      const created: Review = {
+        id: `local-review-${Date.now()}`,
+        rating_overall: reviewRating,
+        comment: reviewText.trim(),
+        created_at: new Date().toISOString(),
+        helpful_count: 0,
+        profiles: { full_name: 'You', image_url: null },
+        offers: { name: offer.name },
+      }
+      setReviews((prev) => [created, ...prev])
+      onReviewed(restaurantKey)
+      onClaimed(offer.id)
+      const codeNum = String(100000 + (hashSeed(offer.id) % 900000))
+      setVoucherCode(`ESR-${codeNum}`)
+      setPanelStep('voucher')
+      setLiveMessage('Review submitted. Your voucher is ready.')
+      return
+    }
     setIsSubmittingReview(true)
     setClaimError('')
     try {
-      if (demoMode) {
-        const raw = JSON.parse(localStorage.getItem('esr_reviewed_restaurants') || '[]') as unknown
-        const ids = Array.isArray(raw) ? raw.filter((id): id is string => typeof id === 'string') : []
-        localStorage.setItem('esr_reviewed_restaurants', JSON.stringify(Array.from(new Set([...ids, restaurantKey]))))
-      } else {
-        const response = await fetch('/api/reviews', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            restaurant_id: restaurantKey,
-            offer_id: offer.id,
-            comment: reviewText.trim(),
-            rating_overall: reviewRating,
-            rating_taste: reviewRating,
-            rating_ambiance: reviewRating,
-            rating_quality: reviewRating,
-            rating_money_value: reviewRating,
-          }),
-        })
-        const data = await response.json().catch(() => ({}))
-        if (response.status === 401) {
-          window.location.assign('/auth/login')
-          return
-        }
-        if (!response.ok) throw new Error(data.error || 'Could not save your review.')
+      const response = await fetch('/api/reviews', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          restaurant_id: restaurantKey,
+          offer_id: offer.id,
+          comment: reviewText.trim(),
+          rating_overall: reviewRating,
+          rating_taste: reviewRating,
+          rating_ambiance: reviewRating,
+          rating_quality: reviewRating,
+          rating_money_value: reviewRating,
+        }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (response.status === 401) {
+        window.location.assign('/auth/login')
+        return
       }
+      if (!response.ok) throw new Error(data.error || 'Could not save your review.')
       onReviewed(restaurantKey)
       setPanelStep('voucher')
       setLiveMessage('Review submitted. Your voucher is being prepared.')
@@ -391,7 +437,14 @@ export default function RestaurantDetailView({
             {restaurant.description || `A welcoming ${category.toLowerCase()} dining spot in ${address}, serving local favourites and fresh meals made to share.`}
           </p>
           <ul className="space-y-3 text-sm text-[var(--muted)]">
-            <li className="flex items-start gap-2"><MapPin aria-hidden="true" className="mt-0.5 shrink-0 text-[var(--crimson)]" size={18} />{address}, {city}, {restaurant.country || 'Pakistan'}</li>
+            <li className="flex items-start gap-2">
+              <MapPin aria-hidden="true" className="mt-0.5 shrink-0 text-[var(--crimson)]" size={18} />
+              <span>
+                {address.toLowerCase().includes('pakistan')
+                  ? address
+                  : `${address}${address.toLowerCase().includes(city.toLowerCase()) ? '' : `, ${city}`}, ${restaurant.country || 'Pakistan'}`}
+              </span>
+            </li>
             {phone && <li className="flex items-center gap-2"><span aria-hidden="true">☎</span><a className="underline underline-offset-2" href={`tel:${phone.replace(/[^\d+]/g, '')}`}>{phone}</a></li>}
             <li className="flex items-center gap-2"><Clock3 aria-hidden="true" className="text-[var(--crimson)]" size={18} />Hours: {hours} · PKR {offers[0]?.discounted_price.toLocaleString() || '1,500'} per person</li>
           </ul>
@@ -401,7 +454,14 @@ export default function RestaurantDetailView({
           </button>
         </div>
         <div className="relative order-1 aspect-[4/3] overflow-hidden rounded-[48px_20px_20px_20px] bg-[var(--surface-muted)] lg:order-2">
-          {image ? <Image src={image} alt={`Dining at ${restaurant.name}`} fill sizes="(max-width: 1024px) 100vw, 380px" className="object-cover" /> : <div className="grid h-full place-items-center text-5xl text-[var(--muted)]" aria-hidden="true">🍽️</div>}
+          {image ? (
+            <Image src={image} alt={`Dining at ${restaurant.name}`} fill sizes="(max-width: 1024px) 100vw, 380px" unoptimized className="object-cover" />
+          ) : (
+            <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-[var(--muted)]">
+              <span className="text-5xl" aria-hidden="true">🍽️</span>
+              <span className="esr-serif text-2xl text-[var(--plum)]">{restaurant.name}</span>
+            </div>
+          )}
         </div>
       </section>
 
@@ -490,7 +550,6 @@ export default function RestaurantDetailView({
                           <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface-muted)] p-4">
                             <p className="text-sm font-semibold text-[var(--muted)]">Show this code at checkout</p>
                             <p className="mt-1 text-2xl font-bold tracking-wider text-[var(--plum)]">{voucherCode}</p>
-                            <p className="mt-2 flex items-center gap-2 text-sm text-[var(--muted)]"><Clock3 aria-hidden="true" size={16} />Refreshes in {voucherCountdown}</p>
                             <button type="button" onClick={() => void copyVoucherCode()} className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border)] bg-white px-3 text-sm font-semibold text-[var(--crimson)]">
                               {copied ? <Check aria-hidden="true" size={16} /> : <Copy aria-hidden="true" size={16} />}{copied ? 'Copied' : 'Copy code'}
                             </button>

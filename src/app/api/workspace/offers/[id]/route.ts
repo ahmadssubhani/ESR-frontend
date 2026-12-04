@@ -1,0 +1,69 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { createAdminClient, createClient, getApiUser } from '@/lib/supabase/server'
+
+export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  const supabase = await createClient()
+  const { data: { user } } = await getApiUser(supabase)
+  if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 })
+  const { data: profile } = await supabase.from('profiles').select('role, restaurant_id, status').eq('id', user.id).single()
+  if (!profile || !['admin', 'restaurant'].includes(profile.role) || profile.status === 'suspended') {
+    return NextResponse.json({ error: 'Workspace access required.' }, { status: 403 })
+  }
+  const body: unknown = await request.json().catch(() => null)
+  if (!body || typeof body !== 'object') return NextResponse.json({ error: 'Invalid offer details.' }, { status: 400 })
+  const data = body as Record<string, unknown>
+  const admin = await createAdminClient()
+  const { data: current } = await admin.from('offers').select('id, restaurant_id').eq('id', id).maybeSingle()
+  if (!current) return NextResponse.json({ error: 'Offer not found.' }, { status: 404 })
+  const restaurantId = profile.role === 'restaurant' ? profile.restaurant_id : data.restaurant_id
+  if (typeof restaurantId !== 'string' || (profile.role === 'restaurant' && current.restaurant_id !== profile.restaurant_id)) {
+    return NextResponse.json({ error: 'You can only manage offers for your restaurant.' }, { status: 403 })
+  }
+  const percent = Number(data.discount_percent)
+  const minimum = Number(data.minimum_bill || 0)
+  const maximum = data.maximum_saving === '' || data.maximum_saving == null ? null : Number(data.maximum_saving)
+  const validFrom = typeof data.valid_from === 'string' ? data.valid_from : ''
+  const validTill = typeof data.valid_till === 'string' ? data.valid_till : ''
+  if (typeof data.name !== 'string' || !data.name.trim() || !Number.isFinite(percent) || percent <= 0 || percent > 100 ||
+    !Number.isFinite(minimum) || minimum < 0 || (maximum !== null && (!Number.isFinite(maximum) || maximum < 0)) ||
+    !validFrom || !validTill || new Date(validFrom) >= new Date(validTill)) {
+    return NextResponse.json({ error: 'Enter valid offer details and a valid offer period.' }, { status: 400 })
+  }
+  const { error } = await admin.from('offers').update({
+    restaurant_id: restaurantId,
+    name: data.name.trim(),
+    description: typeof data.description === 'string' ? data.description.trim() : '',
+    discount_percent: percent,
+    minimum_bill: minimum,
+    maximum_saving: maximum,
+    original_price: minimum,
+    discounted_price: Math.max(0, minimum * (1 - percent / 100)),
+    valid_from: validFrom,
+    valid_till: validTill,
+    status: data.status === 'paused' ? 'paused' : 'active',
+  }).eq('id', id)
+  if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+  return NextResponse.json({ message: 'Offer updated.' })
+}
+
+export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  const supabase = await createClient()
+  const { data: { user } } = await getApiUser(supabase)
+  if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 })
+  const { data: profile } = await supabase.from('profiles').select('role, restaurant_id, status').eq('id', user.id).single()
+  if (!profile || !['admin', 'restaurant'].includes(profile.role) || profile.status === 'suspended') {
+    return NextResponse.json({ error: 'Workspace access required.' }, { status: 403 })
+  }
+  const body: unknown = await request.json().catch(() => null)
+  const status = body && typeof body === 'object' && 'status' in body ? body.status : null
+  if (status !== 'active' && status !== 'paused') return NextResponse.json({ error: 'Invalid offer status.' }, { status: 400 })
+  const admin = await createAdminClient()
+  const { data: offer } = await admin.from('offers').select('id, restaurant_id').eq('id', id).maybeSingle()
+  if (!offer) return NextResponse.json({ error: 'Offer not found.' }, { status: 404 })
+  if (profile.role === 'restaurant' && offer.restaurant_id !== profile.restaurant_id) return NextResponse.json({ error: 'You can only manage your own offers.' }, { status: 403 })
+  const { error } = await admin.from('offers').update({ status }).eq('id', id)
+  if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+  return NextResponse.json({ message: 'Offer status updated.' })
+}

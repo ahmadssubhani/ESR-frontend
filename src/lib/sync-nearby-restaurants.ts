@@ -136,6 +136,7 @@ async function loadCatalogOffers(restaurantIds: string[]): Promise<CatalogOffer[
     .select('id, name, description, original_price, discounted_price, image_url, restaurant_id')
     .in('restaurant_id', restaurantIds)
     .eq('approval_status', true)
+    .eq('status', 'active')
     .eq('is_redeemable', true)
     .eq('is_bumper', false)
     .lte('valid_from', now)

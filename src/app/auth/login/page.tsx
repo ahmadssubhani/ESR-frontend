@@ -8,7 +8,6 @@ import AuthPageShell from '@/components/auth/AuthPageShell'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
 import { ButtonLoader } from '@/components/ui/loader'
-import { startDemoSession, type DemoRole } from '@/lib/demo-session'
 
 function LoginForm() {
   const router = useRouter()
@@ -20,14 +19,6 @@ function LoginForm() {
   const [error, setError] = useState(() => errorParam || '')
   const [status, setStatus] = useState(() => errorParam ? `Error: ${errorParam}` : '')
   const [passwordMode, setPasswordMode] = useState(false)
-  const demoMode = process.env.NEXT_PUBLIC_DEMO_MODE !== 'false'
-
-  function enterDemo(role: DemoRole) {
-    startDemoSession(role)
-    toast.success(`${role} workspace opened.`)
-    router.push(role === 'Diner' ? '/user/offers' : '/demo/workspace')
-  }
-
   useEffect(() => {
     if (errorParam) {
       toast.error(errorParam)
@@ -36,10 +27,6 @@ function LoginForm() {
 
   async function handleLogin(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (demoMode) {
-      enterDemo('Diner')
-      return
-    }
     setLoading(true)
     setError('')
     setStatus('')
@@ -59,10 +46,6 @@ function LoginForm() {
 
   async function handleEmailLink(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (demoMode) {
-      enterDemo('Diner')
-      return
-    }
     setLoading(true)
     setError('')
     setStatus('')
@@ -85,10 +68,6 @@ function LoginForm() {
   }
 
   async function handleGoogle() {
-    if (demoMode) {
-      enterDemo('Diner')
-      return
-    }
     setLoading(true)
     setError('')
     setStatus('')
@@ -208,28 +187,6 @@ function LoginForm() {
             </svg>
             {loading ? <ButtonLoader label="Signing in…" /> : 'Continue with Google'}
           </button>
-
-          {demoMode && (
-            <div className="space-y-3">
-              <p className="text-center text-sm font-semibold text-[var(--muted)]">Choose an account type</p>
-              <div className="grid grid-cols-1 gap-2 min-[520px]:grid-cols-3">
-                {([
-                  ['Diner', 'Diner ↗'],
-                  ['Admin', 'Admin ↗'],
-                  ['Restaurant', 'Restaurant ↗'],
-                ] as const).map(([role, label]) => (
-                  <button
-                    key={role}
-                    type="button"
-                    onClick={() => enterDemo(role)}
-                    className="esr-outline-button min-h-11 whitespace-nowrap rounded-xl px-3 text-sm font-semibold hover:bg-[var(--surface-muted)]"
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
 
           <p className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-4 text-sm leading-6 text-[var(--plum)]">
             Restaurant teams: use the email address registered by your ESR admin. Restaurant access is always through an email sign-in link.

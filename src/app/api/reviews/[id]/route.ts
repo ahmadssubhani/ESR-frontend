@@ -20,11 +20,16 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const { data: { user } } = await getApiUser(supabase)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const body = await request.json()
+  const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
+  if (profile?.role !== 'admin') return NextResponse.json({ error: 'Administrator access required.' }, { status: 403 })
+  const body: unknown = await request.json().catch(() => null)
+  if (!body || typeof body !== 'object' || !('is_active' in body) || typeof body.is_active !== 'boolean') {
+    return NextResponse.json({ error: 'Only review visibility may be changed here.' }, { status: 400 })
+  }
   const adminClient = await createAdminClient()
   const { data, error } = await adminClient
     .from('reviews')
-    .update({ ...body, updated_at: new Date().toISOString() })
+    .update({ is_active: body.is_active, updated_at: new Date().toISOString() })
     .eq('id', id)
     .select()
     .single()
@@ -39,6 +44,8 @@ export async function DELETE(_: NextRequest, { params }: { params: Promise<{ id:
   const { data: { user } } = await getApiUser(supabase)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
+  const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
+  if (profile?.role !== 'admin') return NextResponse.json({ error: 'Administrator access required.' }, { status: 403 })
   const adminClient = await createAdminClient()
   const { error } = await adminClient.from('reviews').delete().eq('id', id)
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })

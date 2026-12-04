@@ -20,6 +20,7 @@ export default async function OffersPage() {
         .from('offers')
         .select('*, restaurants!inner(id, name, city, address, country, description, phone_number, opening_hours, lat, lng, cover_url, image_url, logo_url, is_featured, tags, restaurant_type, website, categories(name))')
         .eq('approval_status', true)
+        .eq('status', 'active')
         .eq('is_redeemable', true)
         .eq('is_bumper', false)
         .eq('restaurants.is_active', true)

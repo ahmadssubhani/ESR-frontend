@@ -40,8 +40,23 @@ export async function GET(request: Request) {
         }
       }
 
-      // Successful authentication - redirect to dashboard
-      return NextResponse.redirect(`${origin}${next}`)
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('role, status')
+        .eq('id', data.user.id)
+        .single()
+
+      if (profile?.status === 'suspended') {
+        await supabase.auth.signOut()
+        return NextResponse.redirect(`${origin}/business?error=suspended`)
+      }
+
+      let destination = next
+      if (profile?.role === 'admin') destination = '/admin/dashboard'
+      else if (profile?.role === 'restaurant') destination = '/restaurant/overview'
+      else if (next === '/business') destination = '/business'
+      else if (!destination.startsWith('/')) destination = '/user/offers'
+      return NextResponse.redirect(`${origin}${destination}`)
     } catch (err) {
       console.error('Callback error:', err)
       return NextResponse.redirect(

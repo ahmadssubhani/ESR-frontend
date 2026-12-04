@@ -1,26 +1,51 @@
-import { createClient } from '@/lib/supabase/server'
-import ReviewsAdmin from '@/components/admin/ReviewsAdmin'
-import LiveRefresh from '@/components/admin/LiveRefresh'
+import WorkspaceReviews, { type WorkspaceReview } from '@/components/workspace/WorkspaceReviews'
+import { WorkspaceHeading } from '@/components/workspace/WorkspaceUI'
+import { getAdminWorkspaceContext } from '@/lib/workspace-auth'
+import { PREVIEW_REVIEWS } from '@/lib/workspace-preview'
+
+type ReviewData = {
+  id: string
+  restaurant_id: string
+  comment: string | null
+  rating_overall: number | null
+  is_active: boolean
+  profiles: { full_name: string | null } | null
+  restaurants: { name: string } | null
+  review_responses: { response: string } | null
+}
 
 export default async function AdminReviewsPage() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  const { data: profileData } = await supabase.from('profiles').select('role').eq('id', user!.id).single()
-  const profile = profileData as { role: string } | null
+  const ctx = await getAdminWorkspaceContext()
 
-  let query = supabase.from('reviews').select(`*, profiles(full_name), restaurants(name), offers(name), review_images(image_url)`)
-  if (profile?.role === 'owner') {
-    const { data: r } = await supabase.from('restaurants').select('id').eq('owner_id', user!.id).single()
-    const restaurant = r as { id: string } | null
-    if (restaurant) query = query.eq('restaurant_id', restaurant.id)
+  if (ctx.mode === 'preview') {
+    return (
+      <div>
+        <WorkspaceHeading eyebrow="LISTEN TO YOUR DINERS" title="Reviews & responses" />
+        <WorkspaceReviews reviews={PREVIEW_REVIEWS} admin previewMode />
+      </div>
+    )
   }
-  const { data: reviews } = await query.order('created_at', { ascending: false })
 
+  const { data } = await ctx.supabase
+    .from('reviews')
+    .select('id, restaurant_id, comment, rating_overall, is_active, profiles(full_name), restaurants(name), review_responses(response)')
+    .order('created_at', { ascending: false })
+    .limit(500)
+
+  const reviews: WorkspaceReview[] = ((data || []) as unknown as ReviewData[]).map((review) => ({
+    id: review.id,
+    restaurant_id: review.restaurant_id,
+    restaurant_name: review.restaurants?.name || 'Restaurant',
+    reviewer: review.profiles?.full_name || 'Diner',
+    rating: review.rating_overall,
+    text: review.comment || '',
+    response: review.review_responses?.response || null,
+    active: review.is_active,
+  }))
   return (
     <div>
-      <h1 className="text-2xl font-black text-gray-900 mb-6">Reviews</h1>
-      <LiveRefresh />
-      <ReviewsAdmin reviews={(reviews || []) as Record<string, unknown>[]} isAdmin={profile?.role === 'admin'} />
+      <WorkspaceHeading eyebrow="LISTEN TO YOUR DINERS" title="Reviews & responses" />
+      <WorkspaceReviews reviews={reviews} admin />
     </div>
   )
 }

@@ -1,13 +1,14 @@
-import { createClient } from '@/lib/supabase/server'
-import RestaurantForm from '@/components/admin/RestaurantForm'
+import RestaurantWorkspaceForm from '@/components/workspace/RestaurantWorkspaceForm'
+import { getAdminWorkspaceContext } from '@/lib/workspace-auth'
 
 export default async function NewRestaurantPage() {
-  const supabase = await createClient()
-  const { data: categories } = await supabase.from('categories').select('*').order('name')
+  const ctx = await getAdminWorkspaceContext()
   return (
-    <div className="max-w-2xl">
-      <h1 className="text-2xl font-black text-gray-900 mb-6">Add Restaurant</h1>
-      <RestaurantForm restaurant={null} categories={categories || []} />
-    </div>
+    <RestaurantWorkspaceForm
+      restaurant={null}
+      headingEyebrow="YOUR PARTNER NETWORK"
+      headingTitle="Add restaurant"
+      previewMode={ctx.mode === 'preview'}
+    />
   )
 }

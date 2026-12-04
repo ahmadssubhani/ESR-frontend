@@ -1,23 +1,42 @@
-import { createClient } from '@/lib/supabase/server'
 import { notFound } from 'next/navigation'
-import RestaurantForm from '@/components/admin/RestaurantForm'
+import RestaurantWorkspaceForm from '@/components/workspace/RestaurantWorkspaceForm'
+import { getAdminWorkspaceContext } from '@/lib/workspace-auth'
+import { PREVIEW_RESTAURANTS } from '@/lib/workspace-preview'
 
 export default async function EditRestaurantPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const isNew = id === 'new'
-  const supabase = await createClient()
+  const ctx = await getAdminWorkspaceContext()
 
-  const [{ data: categories }, restaurantResult] = await Promise.all([
-    supabase.from('categories').select('*').order('name'),
-    isNew ? { data: null } : supabase.from('restaurants').select('*').eq('id', id).single(),
+  if (ctx.mode === 'preview') {
+    const preview = PREVIEW_RESTAURANTS.find((item) => item.id === id)
+    if (!preview) notFound()
+    const images = preview.image_url
+      ? [{ id: `${preview.id}-img-1`, image_url: preview.image_url, storage_path: null, cover: true, sort_order: 0 }]
+      : []
+    return (
+      <RestaurantWorkspaceForm
+        restaurant={preview}
+        images={images}
+        headingEyebrow="YOUR PARTNER NETWORK"
+        headingTitle="Edit restaurant"
+        previewMode
+      />
+    )
+  }
+
+  const [{ data: restaurant }, { data: images }] = await Promise.all([
+    ctx.supabase.from('restaurants').select('*').eq('id', id).single(),
+    ctx.supabase.from('restaurant_images').select('id, image_url, storage_path, cover, sort_order').eq('restaurant_id', id).order('sort_order'),
   ])
 
-  if (!isNew && !restaurantResult.data) notFound()
+  if (!restaurant) notFound()
 
   return (
-    <div className="max-w-2xl">
-      <h1 className="text-2xl font-black text-gray-900 mb-6">{isNew ? 'Add Restaurant' : 'Edit Restaurant'}</h1>
-      <RestaurantForm restaurant={restaurantResult?.data || null} categories={categories || []} />
-    </div>
+    <RestaurantWorkspaceForm
+      restaurant={restaurant}
+      images={images || []}
+      headingEyebrow="YOUR PARTNER NETWORK"
+      headingTitle="Edit restaurant"
+    />
   )
 }

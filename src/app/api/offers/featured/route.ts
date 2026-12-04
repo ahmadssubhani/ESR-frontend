@@ -7,6 +7,7 @@ export async function GET() {
     .from('offers')
     .select(`*, restaurants!inner(id, name, lat, lng, cover_url, logo_url, categories(name))`)
     .eq('approval_status', true)
+    .eq('status', 'active')
     .eq('is_redeemable', true)
     .eq('restaurants.is_featured', true)
     .order('created_at', { ascending: false })

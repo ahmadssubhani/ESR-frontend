@@ -58,6 +58,8 @@ export async function ensureUserProfile(user: User): Promise<NavProfile> {
     image_url: fallback.image_url,
     registration_code: null,
     role: 'customer' as const,
+    restaurant_id: null,
+    status: 'active' as const,
   }
 
   // Prefer service-role upsert (bypasses missing INSERT RLS). Fall back to
