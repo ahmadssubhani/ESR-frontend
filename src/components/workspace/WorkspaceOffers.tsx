@@ -217,13 +217,15 @@ export default function WorkspaceOffers({
       <WorkspaceTable
         rows={rows}
         label="Offers"
+        fitColumns
+        responsiveActions
         columns={[
-          { key: 'name', label: 'Offer', minWidth: 170 },
-          { key: 'restaurant', label: 'Restaurant', minWidth: 160 },
+          { key: 'name', label: 'Offer', minWidth: 60 },
+          { key: 'restaurant', label: 'Restaurant', minWidth: 60 },
           { key: 'discount', label: 'Discount', nowrap: true, mobileNoWrap: true },
-          { key: 'validity', label: 'Validity', minWidth: 230, nowrap: true, mobileNoWrap: true },
+          { key: 'validity', label: 'Validity', minWidth: 70 },
           { key: 'status', label: 'Status', nowrap: true },
-          { key: '_actions', label: 'Actions', minWidth: 190, actions: true },
+          { key: '_actions', label: 'Actions', minWidth: 72, actions: true },
         ]}
         onAction={(action, row) => {
           if (action.actionId === 'edit') openEdit(row)

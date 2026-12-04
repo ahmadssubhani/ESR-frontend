@@ -28,19 +28,25 @@ function LoginForm() {
   const searchParams = useSearchParams()
   const errorParam = searchParams.get('error')
   const previewParam = searchParams.get('preview')
+  const previewTarget = previewParam === 'admin' || previewParam === 'restaurant' || previewParam === 'diner'
+    ? previewParam
+    : null
   const previewRole: WorkspacePreviewRole | null =
-    previewParam === 'admin' || previewParam === 'restaurant' ? previewParam : null
-  const nextPath = previewRole === 'admin'
+    previewTarget === 'admin' || previewTarget === 'restaurant' ? previewTarget : null
+  const isPreview = previewTarget !== null
+  const nextPath = previewTarget === 'admin'
     ? '/admin/dashboard'
-    : previewRole === 'restaurant'
+    : previewTarget === 'restaurant'
       ? '/restaurant/overview'
-      : safeRedirectPath(searchParams.get('next'))
-  const [email, setEmail] = useState(() => (previewRole ? WORKSPACE_LOGIN_EMAIL : ''))
+      : previewTarget === 'diner'
+        ? '/user/offers'
+        : safeRedirectPath(searchParams.get('next'))
+  const [email, setEmail] = useState(() => (isPreview ? WORKSPACE_LOGIN_EMAIL : ''))
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(() => errorParam || '')
   const [status, setStatus] = useState(() => errorParam ? `Error: ${errorParam}` : '')
-  const [passwordMode, setPasswordMode] = useState(Boolean(previewRole))
+  const [passwordMode, setPasswordMode] = useState(isPreview)
   useEffect(() => {
     if (errorParam) {
       toast.error(errorParam)
@@ -57,7 +63,7 @@ function LoginForm() {
       const { error: loginError } = await supabase.auth.signInWithPassword({ email, password })
       if (loginError) throw loginError
 
-      if (previewRole) {
+      if (isPreview) {
         const { data: { user }, error: userError } = await supabase.auth.getUser()
         if (userError) throw userError
         if (!user) throw new Error('Could not verify the signed-in account.')
@@ -142,10 +148,14 @@ function LoginForm() {
 
   return (
     <AuthPageShell
-      title={previewRole ? `${previewRole === 'admin' ? 'Admin' : 'Restaurant'} preview sign in` : 'Welcome to the table.'}
+      title={
+        isPreview
+          ? `${previewTarget === 'admin' ? 'Admin' : previewTarget === 'restaurant' ? 'Restaurant' : 'Diner'} preview sign in`
+          : 'Welcome to the table.'
+      }
       description={
-        previewRole
-          ? 'Sign in with your ESR administrator account to continue to the selected workspace preview.'
+        isPreview
+          ? 'Sign in with your ESR administrator account to continue to the selected preview.'
           : 'Sign in or create your account with an email link. No password needed.'
       }
       size="wide"
@@ -207,7 +217,7 @@ function LoginForm() {
             <p role="status" aria-live="polite" aria-atomic="true" className="min-h-6 text-sm font-medium text-[var(--muted)]">
               {status}
             </p>
-            {!previewRole && (
+            {!isPreview && (
               <button
                 type="button"
                 onClick={() => {
@@ -222,7 +232,7 @@ function LoginForm() {
             )}
           </form>
 
-          {!previewRole && (
+          {!isPreview && (
             <div className="flex items-center gap-3" aria-hidden="true">
               <div className="h-px flex-1 bg-[var(--border)]" />
               <span className="text-sm font-medium text-[var(--muted)]">or</span>
@@ -230,7 +240,7 @@ function LoginForm() {
             </div>
           )}
 
-          {!previewRole && (
+          {!isPreview && (
             <button
               type="button"
               onClick={() => void handleGoogle()}
@@ -247,13 +257,13 @@ function LoginForm() {
             </button>
           )}
 
-          {!previewRole && (
+          {!isPreview && (
             <p className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-4 text-sm leading-6 text-[var(--plum)]">
               Restaurant teams: use the email address registered by your ESR admin. Restaurant access is always through an email sign-in link.
             </p>
           )}
 
-          {!previewRole && (
+          {!isPreview && (
             <p className="border-t border-[var(--border)] pt-5 text-center text-sm text-[var(--muted)]">
               Don&apos;t have an account?{' '}
               <Link href="/auth/signup" className="esr-auth-link">Sign up</Link>
@@ -264,10 +274,15 @@ function LoginForm() {
   )
 }
 
+function LoginPageContent() {
+  const searchParams = useSearchParams()
+  return <LoginForm key={searchParams.get('preview') || 'default'} />
+}
+
 export default function LoginPage() {
   return (
     <Suspense fallback={<div className="min-h-[60vh]" />}>
-      <LoginForm />
+      <LoginPageContent />
     </Suspense>
   )
 }

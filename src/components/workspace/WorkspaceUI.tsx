@@ -64,12 +64,16 @@ export function WorkspaceTable({
   label,
   pageSize = 10,
   onAction,
+  fitColumns = false,
+  responsiveActions = false,
 }: {
   rows: WorkspaceRow[]
   columns: WorkspaceColumn[]
   label: string
   pageSize?: number
   onAction?: (action: WorkspaceAction, row: WorkspaceRow) => void
+  fitColumns?: boolean
+  responsiveActions?: boolean
 }) {
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(0)
@@ -115,13 +119,13 @@ export function WorkspaceTable({
     const actions = row._actions
     if (!Array.isArray(actions)) return null
     return (
-      <div className="flex flex-nowrap items-center gap-2">
+      <div className={responsiveActions ? 'flex flex-col items-start gap-1 lg:flex-row lg:items-center lg:gap-2' : 'flex flex-nowrap items-center gap-2'}>
         {actions.map((action) => action.href ? (
           <Link
             key={`${action.label}-${action.href}`}
             href={action.href}
             aria-label={action.ariaLabel}
-            className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-[10px] border border-[var(--border)] bg-white px-3 text-sm font-semibold text-[var(--plum)] hover:bg-[var(--surface-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)]"
+            className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-[10px] border border-[var(--input-border)] bg-white px-3.5 text-sm font-semibold text-[var(--plum)] transition-colors hover:bg-[var(--surface-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)]"
           >
             {action.label}
           </Link>
@@ -134,7 +138,7 @@ export function WorkspaceTable({
               if (action.endpoint) void runAction(action)
               else onAction?.(action, row)
             }}
-            className={`inline-flex min-h-10 shrink-0 items-center justify-center rounded-[10px] border border-[var(--border)] bg-white px-3 text-sm font-semibold hover:bg-[var(--surface-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)] ${action.destructive ? 'text-[var(--focus)]' : 'text-[var(--plum)]'}`}
+            className={`inline-flex min-h-10 shrink-0 items-center justify-center rounded-[10px] border px-3.5 text-sm font-semibold transition-colors hover:bg-[var(--surface-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)] ${action.label === 'Pause' ? 'border-[var(--input-border)] bg-[var(--surface-soft)]' : 'border-[var(--input-border)] bg-white'} ${action.destructive ? 'text-[var(--focus)]' : 'text-[var(--plum)]'}`}
           >
             {action.label}
           </button>
@@ -176,11 +180,11 @@ export function WorkspaceTable({
       {actionMessage && <p role="status" aria-live="polite" className="px-4 pt-3 text-sm font-semibold text-[var(--plum)]">{actionMessage}</p>}
       <div
         role="region"
-        aria-label={`${label} table, horizontally scrollable`}
+        aria-label={fitColumns ? `${label} table` : `${label} table, horizontally scrollable`}
         tabIndex={0}
         className="hidden overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--focus)] sm:block"
       >
-        <table className="w-full border-collapse text-left">
+        <table className={`w-full border-collapse text-left ${fitColumns ? 'table-fixed lg:table-auto' : ''}`}>
           <caption className="sr-only">{label}</caption>
           <thead className="bg-[var(--surface-soft)]">
             <tr>{columns.map((column) => (
@@ -191,7 +195,7 @@ export function WorkspaceTable({
             {visibleRows.map((row, index) => (
               <tr key={String(row.id || index)} className="border-t border-[var(--border)]">
                 {columns.map((column) => (
-                  <td key={column.key} style={column.minWidth ? { minWidth: `${column.minWidth}px` } : undefined} className={`px-4 py-4 text-[15px] leading-5 text-[var(--foreground)] ${column.nowrap || column.actions ? 'whitespace-nowrap' : ''}`}>
+                  <td key={column.key} style={column.minWidth ? { minWidth: `${column.minWidth}px` } : undefined} className={`px-4 py-4 text-[15px] leading-5 text-[var(--foreground)] ${column.nowrap || column.actions ? 'whitespace-nowrap' : ''} ${fitColumns && !column.nowrap && !column.actions ? 'break-words' : ''}`}>
                     {cellContent(row, column)}
                   </td>
                 ))}

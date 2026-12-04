@@ -20,6 +20,8 @@ function BusinessSignInContent() {
   const [dinerAccount, setDinerAccount] = useState(false)
   const [suspendedAccount, setSuspendedAccount] = useState(suspendedParam)
   const [checkingSession, setCheckingSession] = useState(true)
+  const [adminAccount, setAdminAccount] = useState(false)
+  const [previewLoading, setPreviewLoading] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -40,7 +42,7 @@ function BusinessSignInContent() {
           .maybeSingle()
         if (profileError) throw profileError
         if (profile?.role === 'admin') {
-          router.replace('/admin/dashboard')
+          if (active) setAdminAccount(true)
           return
         }
         if (profile?.role === 'restaurant' && profile.status !== 'suspended') {
@@ -75,16 +77,59 @@ function BusinessSignInContent() {
 
   async function enterPreview(role: 'diner' | 'admin' | 'restaurant') {
     setError('')
-    if (role === 'diner') {
+    setPreviewLoading(true)
+    try {
+      const supabase = createClient()
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+      if (sessionError) throw sessionError
+      const user = session?.user
+
+      if (user) {
+        const { data: profile, error: profileError } = await supabase
+          .from('profiles')
+          .select('role')
+          .eq('id', user.id)
+          .maybeSingle()
+        if (profileError) throw profileError
+        if (profile?.role === 'admin') {
+          setClientPreviewRole(role === 'diner' ? null : role)
+          router.push(role === 'admin' ? '/admin/dashboard' : role === 'restaurant' ? '/restaurant/overview' : '/user/offers')
+          router.refresh()
+          return
+        }
+      }
+
       setClientPreviewRole(null)
-      router.push('/user/offers')
-      router.refresh()
+      const next = role === 'admin'
+        ? '/admin/dashboard'
+        : role === 'restaurant'
+          ? '/restaurant/overview'
+          : '/user/offers'
+      const params = new URLSearchParams({ preview: role, next })
+      router.push(`/auth/login?${params.toString()}`)
+    } catch (previewError) {
+      console.error('Could not check the account before opening a workspace preview:', previewError)
+      setError('We could not check your account. Please try again.')
+    } finally {
+      setPreviewLoading(false)
+    }
+  }
+
+  async function signOutAdmin() {
+    setLoading(true)
+    setError('')
+    const supabase = createClient()
+    const { error: signOutError } = await supabase.auth.signOut()
+    if (signOutError) {
+      setError('Sign out failed. Please try again.')
+      setLoading(false)
       return
     }
     setClientPreviewRole(null)
-    const next = role === 'admin' ? '/admin/dashboard' : '/restaurant/overview'
-    const params = new URLSearchParams({ preview: role, next })
-    router.push(`/auth/login?${params.toString()}`)
+    setAdminAccount(false)
+    setEmail('')
+    router.refresh()
+    setLoading(false)
   }
 
   async function submit(event: React.FormEvent) {
@@ -117,16 +162,34 @@ function BusinessSignInContent() {
           ESR BUSINESS WORKSPACE
         </p>
         <h1 id="business-title" className="mt-3 esr-serif text-4xl font-bold leading-[1.12] text-[var(--plum)] sm:text-[2.65rem]">
-          Your restaurant, in one place.
+          {adminAccount ? 'Business workspace' : 'Your restaurant, in one place.'}
         </h1>
         <p className="mt-3 text-base leading-7 text-[var(--muted)]">
-          Sign in with the email your ESR administrator registered for your restaurant. Manage reviews, see your offers and verify diner discounts.
+          {adminAccount
+            ? 'Choose a preview to explore the diner, restaurant or admin workspace.'
+            : 'Sign in with the email your ESR administrator registered for your restaurant. Manage reviews, see your offers and verify diner discounts.'}
         </p>
 
         {checkingSession ? (
           <p role="status" aria-live="polite" aria-busy="true" className="mt-7 rounded-[20px] bg-[#FBE9E5] p-5 text-base font-semibold text-[var(--plum)]">
             Checking your account…
           </p>
+        ) : adminAccount ? (
+          <div className="mt-7 rounded-[20px] border border-[var(--border)] bg-white p-6 text-[var(--plum)] shadow-sm">
+            <p className="text-base font-semibold">You&apos;re signed in as an ESR administrator.</p>
+            <p className="mt-1 text-sm leading-6 text-[var(--muted)]">
+              Choose a workspace preview below. You won&apos;t need to sign in again while your administrator session is active.
+            </p>
+            {error && <p role="alert" className="mt-4 rounded-xl bg-[#FBE9E5] px-4 py-3 text-sm font-semibold">{error}</p>}
+            <button
+              type="button"
+              onClick={() => void signOutAdmin()}
+              disabled={loading}
+              className="mt-4 inline-flex min-h-11 items-center rounded-[10px] border border-[var(--border)] px-4 text-sm font-semibold text-[var(--plum)] hover:bg-[var(--surface-soft)] disabled:opacity-60"
+            >
+              {loading ? 'Signing out…' : 'Sign out'}
+            </button>
+          </div>
         ) : dinerAccount ? (
           <div className="mt-7 rounded-[20px] bg-[#FBE9E5] p-6 text-[var(--plum)]">
             <p className="text-base font-semibold">This area is for restaurant teams.</p>
@@ -192,13 +255,16 @@ function BusinessSignInContent() {
           </div>
         )}
 
-        <div className="mt-6 rounded-[20px] bg-[#FBE9E5] p-5 text-sm leading-6 text-[var(--plum)]">
-          Workspace previews require an ESR administrator sign-in.
-        </div>
+        {!adminAccount && (
+          <div className="mt-6 rounded-[20px] bg-[#FBE9E5] p-5 text-sm leading-6 text-[var(--plum)]">
+            Workspace previews require an ESR administrator sign-in.
+          </div>
+        )}
         <div className="mt-4 flex flex-wrap gap-3">
           <button
             type="button"
             onClick={() => void enterPreview('diner')}
+            disabled={checkingSession || previewLoading}
             className="inline-flex min-h-11 items-center gap-2 rounded-[10px] border border-[var(--border)] bg-white px-4 py-2.5 text-sm font-semibold text-[var(--plum)] hover:bg-[var(--surface-soft)]"
           >
             Diner preview <ArrowUpRight aria-hidden="true" size={16} />
@@ -206,6 +272,7 @@ function BusinessSignInContent() {
           <button
             type="button"
             onClick={() => void enterPreview('admin')}
+            disabled={checkingSession || previewLoading}
             className="inline-flex min-h-11 items-center gap-2 rounded-[10px] border border-[var(--border)] bg-white px-4 py-2.5 text-sm font-semibold text-[var(--plum)] hover:bg-[var(--surface-soft)]"
           >
             Admin preview <ArrowUpRight aria-hidden="true" size={16} />
@@ -213,6 +280,7 @@ function BusinessSignInContent() {
           <button
             type="button"
             onClick={() => void enterPreview('restaurant')}
+            disabled={checkingSession || previewLoading}
             className="inline-flex min-h-11 items-center gap-2 rounded-[10px] border border-[var(--border)] bg-white px-4 py-2.5 text-sm font-semibold text-[var(--plum)] hover:bg-[var(--surface-soft)]"
           >
             Restaurant preview <ArrowUpRight aria-hidden="true" size={16} />
