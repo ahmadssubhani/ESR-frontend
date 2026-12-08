@@ -40,6 +40,8 @@ export const CITIES: City[] = [
   },
   { slug: 'rawalpindi', name: 'Rawalpindi', lat: 33.5651, lng: 73.0169, radiusM: 20000, areas: ['Saddar', 'Bahria Town', 'Satellite Town'] },
   { slug: 'faisalabad', name: 'Faisalabad', lat: 31.4504, lng: 73.135, radiusM: 20000, areas: ['D Ground', 'Peoples Colony', 'Millat Chowk'] },
+  { slug: 'multan', name: 'Multan', lat: 30.1575, lng: 71.5249, radiusM: 20000, areas: [] },
+  { slug: 'gujranwala', name: 'Gujranwala', lat: 32.1877, lng: 74.1945, radiusM: 20000, areas: [] },
 ]
 
 /**

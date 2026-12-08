@@ -8,3 +8,7 @@ node_modules/
 .env.local
 .env.*
 !.env.example
+
+# Local import inputs and scratch files
+posts.txt
+_stray/

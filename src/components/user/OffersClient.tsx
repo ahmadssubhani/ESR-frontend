@@ -24,6 +24,7 @@ interface RestaurantRecord {
   id: string
   name: string
   city?: string | null
+  area?: string | null
   address?: string | null
   lat: number | null
   lng: number | null
@@ -48,19 +49,27 @@ interface OfferWithRestaurant extends Offer {
 interface SearchOffer {
   id: string
   name: string
+  description: string | null
   original_price: number
   discounted_price: number
   discount_pct: number
   image_url: string | null
+  valid_from: string
   valid_till: string
+  minimum_bill: number | null
+  maximum_saving: number | null
+  created_at: string
+  updated_at: string
 }
 
 interface SearchRestaurantResult {
   id: string
   name: string
   address: string
-  lat: number
-  lng: number
+  city: string | null
+  area: string | null
+  lat: number | null
+  lng: number | null
   distanceM?: number | null
   rating: number | null
   ratingCount: number | null
@@ -109,74 +118,64 @@ function isWithinRadius(
   return lat != null && lng != null && distanceMeters(centre.lat, centre.lng, lat, lng) <= radiusM
 }
 
-function hashId(input: string): number {
-  let h = 0
-  for (let i = 0; i < input.length; i += 1) {
-    h = (h << 5) - h + input.charCodeAt(i)
-    h |= 0
-  }
-  return Math.abs(h)
-}
-
-const SEARCH_DISCOUNT_TIERS = [15, 20, 25, 30]
-const SEARCH_PRICE_OPTIONS = [1500, 1800, 2000, 2250, 2500, 3000]
 const SEARCH_SNAPSHOT_PREFIX = 'esr_search_detail_'
 
-function searchResultToOffer(result: SearchRestaurantResult, cityName: string): OfferWithRestaurant {
-  const h = hashId(result.id || result.name)
+function searchResultToRestaurant(result: SearchRestaurantResult, cityName: string): RestaurantRecord {
   const restaurantKey = result.restaurantId || result.id
   const photo = result.offer?.image_url || result.photoUrl || null
   const rawCategory = result.cuisine || result.category || 'Restaurant'
   const categoryName = rawCategory.charAt(0).toUpperCase() + rawCategory.slice(1)
 
-  const pct = result.offer ? result.offer.discount_pct : SEARCH_DISCOUNT_TIERS[h % SEARCH_DISCOUNT_TIERS.length]
-  const original = result.offer ? result.offer.original_price : SEARCH_PRICE_OPTIONS[(h >> 3) % SEARCH_PRICE_OPTIONS.length]
-  const discounted = result.offer
-    ? result.offer.discounted_price
-    : Math.max(500, Math.round((original * (100 - pct)) / 100 / 50) * 50)
+  return {
+    id: restaurantKey,
+    name: result.name,
+    city: result.city || cityName || null,
+    area: result.area,
+    address: result.address || null,
+    lat: result.lat,
+    lng: result.lng,
+    cover_url: photo,
+    logo_url: null,
+    is_featured: Boolean(result.restaurantId),
+    description: null,
+    country: 'Pakistan',
+    phone_number: null,
+    opening_hours: null,
+    website: null,
+    image_url: photo,
+    tags: null,
+    restaurant_type: null,
+    categories: categoryName ? { name: categoryName } : null,
+  }
+}
 
-  const nowIso = new Date().toISOString()
-  const validTill = result.offer?.valid_till || '2027-12-31T23:59:59.000Z'
+function searchResultToOffer(
+  result: SearchRestaurantResult,
+  restaurant: RestaurantRecord
+): OfferWithRestaurant | null {
+  const searchOffer = result.offer
+  if (!searchOffer) return null
 
   return {
-    id: result.offer?.id || `search-offer-${result.id}`,
-    restaurant_id: restaurantKey,
-    name: result.offer?.name || `${pct}% Off Dine-in at ${result.name}`,
-    description: `Enjoy ${pct}% off your dine-in meal at ${result.name}.`,
-    original_price: original,
-    discounted_price: discounted,
-    image_url: result.offer?.image_url || photo,
-    valid_from: nowIso,
-    valid_till: validTill,
-    discount_percent: pct,
-    minimum_bill: 1000,
-    maximum_saving: 2500,
+    id: searchOffer.id,
+    restaurant_id: restaurant.id,
+    name: searchOffer.name,
+    description: searchOffer.description,
+    original_price: searchOffer.original_price,
+    discounted_price: searchOffer.discounted_price,
+    image_url: searchOffer.image_url,
+    valid_from: searchOffer.valid_from,
+    valid_till: searchOffer.valid_till,
+    discount_percent: searchOffer.discount_pct,
+    minimum_bill: searchOffer.minimum_bill,
+    maximum_saving: searchOffer.maximum_saving,
     status: 'active',
     approval_status: true,
     is_bumper: false,
     is_redeemable: true,
-    created_at: nowIso,
-    updated_at: nowIso,
-    restaurants: {
-      id: restaurantKey,
-      name: result.name,
-      city: cityName,
-      address: result.address || cityName,
-      lat: result.lat,
-      lng: result.lng,
-      cover_url: photo,
-      logo_url: null,
-      is_featured: Boolean(result.restaurantId),
-      description: `Discover ${categoryName.toLowerCase()} flavours at ${result.name} in ${result.address || cityName}.`,
-      country: 'Pakistan',
-      phone_number: null,
-      opening_hours: '12:00–00:00',
-      website: null,
-      image_url: photo,
-      tags: ['Dine-in', 'Halal', categoryName],
-      restaurant_type: 'DINE IN & TAKE AWAY',
-      categories: { name: categoryName },
-    },
+    created_at: searchOffer.created_at,
+    updated_at: searchOffer.updated_at,
+    restaurants: restaurant,
   }
 }
 
@@ -522,16 +521,26 @@ export default function OffersClient({ ads = [], featured = [], bumper = [], ini
 
     let cancelled = false
     async function loadRestaurantDetails() {
-      if (!isPartnerUuid) {
+      if (!isPartnerUuid && fromResults) {
+        const restaurant = searchResultToRestaurant(fromResults, selectedCityName)
+        const snapshotOffer = searchResultToOffer(fromResults, restaurant)
+        if (!cancelled) {
+          setLoadedDetail({
+            id: selectedRestaurantId!,
+            restaurant,
+            offers: snapshotOffer ? [snapshotOffer] : [],
+          })
+          document.title = `${restaurant.name} · ESR`
+        }
+        return
+      }
+
+      if (!isPartnerUuid && cachedRaw) {
         let snapshotOffer: OfferWithRestaurant | null = null
-        if (fromResults) {
-          snapshotOffer = searchResultToOffer(fromResults, '')
-        } else if (cachedRaw) {
-          try {
-            snapshotOffer = JSON.parse(cachedRaw) as OfferWithRestaurant
-          } catch {
-            snapshotOffer = null
-          }
+        try {
+          snapshotOffer = JSON.parse(cachedRaw) as OfferWithRestaurant
+        } catch {
+          snapshotOffer = null
         }
         if (snapshotOffer?.restaurants && !cancelled) {
           setLoadedDetail({
@@ -559,7 +568,10 @@ export default function OffersClient({ ads = [], featured = [], bumper = [], ini
       } catch (err) {
         console.error('Could not load partner restaurant details:', err)
         let fallbackOffer: OfferWithRestaurant | null = fromResults
-          ? searchResultToOffer(fromResults, '')
+          ? searchResultToOffer(
+              fromResults,
+              searchResultToRestaurant(fromResults, selectedCityName)
+            )
           : null
         if (!fallbackOffer && cachedRaw) {
           try {
@@ -569,9 +581,12 @@ export default function OffersClient({ ads = [], featured = [], bumper = [], ini
           }
         }
         if (!cancelled) {
+          const fallbackRestaurant = fromResults
+            ? searchResultToRestaurant(fromResults, selectedCityName)
+            : null
           setLoadedDetail({
             id: selectedRestaurantId!,
-            restaurant: fallbackOffer?.restaurants || {
+            restaurant: fallbackOffer?.restaurants || fallbackRestaurant || {
               id: selectedRestaurantId!,
               name: 'Restaurant',
               lat: null,
@@ -580,8 +595,8 @@ export default function OffersClient({ ads = [], featured = [], bumper = [], ini
               logo_url: null,
               categories: null,
             },
-            offers: fallbackOffer ? [fallbackOffer] : [],
-            failed: !fallbackOffer,
+            offers: fallbackOffer && fromResults?.offer ? [fallbackOffer] : [],
+            failed: !fallbackOffer && !fallbackRestaurant,
           })
         }
       }
@@ -590,7 +605,7 @@ export default function OffersClient({ ads = [], featured = [], bumper = [], ini
     return () => {
       cancelled = true
     }
-  }, [loadedDetail, offers, searchResults, selectedRestaurantId])
+  }, [loadedDetail, offers, searchResults, selectedCityName, selectedRestaurantId])
 
   const detailLoading = Boolean(
     selectedRestaurantId &&
@@ -964,37 +979,36 @@ export default function OffersClient({ ads = [], featured = [], bumper = [], ini
             <>
               <div className="grid auto-rows-fr grid-cols-1 gap-7 sm:grid-cols-2 lg:grid-cols-3">
                 {searchResults.map((result) => {
-                  const mappedOffer = searchResultToOffer(
-                    result,
-                    selectedCityName || (result.address ? '' : 'Near you')
-                  )
-                  const targetId = mappedOffer.restaurants?.id || result.id
+                  const mappedRestaurant = searchResultToRestaurant(result, selectedCityName)
+                  const mappedOffer = searchResultToOffer(result, mappedRestaurant)
+                  const targetId = mappedRestaurant.id
                   return (
                     <OfferCard
                       key={result.id}
                       offer={mappedOffer}
-                      discountPct={discountPct(mappedOffer)}
-                      isSaved={savedOfferIds.has(mappedOffer.id)}
+                      restaurant={mappedRestaurant}
+                      discountPct={mappedOffer ? discountPct(mappedOffer) : 0}
+                      isSaved={mappedOffer ? savedOfferIds.has(mappedOffer.id) : false}
                       showOfferDetails={Boolean(result.offer)}
                       distanceM={result.distanceM}
-                      onToggleSave={(e) => void handleToggleSave(e, mappedOffer)}
+                      onToggleSave={mappedOffer ? (e) => void handleToggleSave(e, mappedOffer) : undefined}
                       onOpen={(event) => {
-                        try {
-                          sessionStorage.setItem(
-                            `${SEARCH_SNAPSHOT_PREFIX}${targetId}`,
-                            JSON.stringify(mappedOffer)
-                          )
-                        } catch {
-                          // ignore storage quota failures
+                        if (mappedOffer) {
+                          try {
+                            sessionStorage.setItem(
+                              `${SEARCH_SNAPSHOT_PREFIX}${targetId}`,
+                              JSON.stringify(mappedOffer)
+                            )
+                          } catch {
+                            // ignore storage quota failures
+                          }
                         }
-                        if (mappedOffer.restaurants) {
-                          setLoadedDetail({
-                            id: targetId,
-                            restaurant: mappedOffer.restaurants,
-                            offers: [mappedOffer],
-                            needsEnrichment: Boolean(result.restaurantId),
-                          })
-                        }
+                        setLoadedDetail({
+                          id: targetId,
+                          restaurant: mappedRestaurant,
+                          offers: mappedOffer ? [mappedOffer] : [],
+                          needsEnrichment: Boolean(result.restaurantId),
+                        })
                         openRestaurantById(targetId, event.currentTarget)
                       }}
                     />
@@ -1095,6 +1109,7 @@ function DealStripCarousel({
 
 function OfferCard({
   offer,
+  restaurant: restaurantProp,
   discountPct: pct,
   isSaved,
   showOfferDetails = true,
@@ -1102,7 +1117,8 @@ function OfferCard({
   onToggleSave,
   onOpen,
 }: {
-  offer: OfferWithRestaurant
+  offer: OfferWithRestaurant | null
+  restaurant?: RestaurantRecord | null
   discountPct: number
   isSaved?: boolean
   showOfferDetails?: boolean
@@ -1110,24 +1126,27 @@ function OfferCard({
   onToggleSave?: (e: React.MouseEvent) => void
   onOpen: (event: React.MouseEvent<HTMLAnchorElement>) => void
 }) {
-  const restaurantName = offer.restaurants?.name || offer.name
+  const restaurant = offer?.restaurants || restaurantProp
+  const restaurantName = restaurant?.name || offer?.name || 'Restaurant'
   const assignedImage =
-    offer.restaurants?.cover_url ||
-    offer.restaurants?.logo_url ||
-    offer.image_url ||
+    restaurant?.cover_url ||
+    restaurant?.logo_url ||
+    offer?.image_url ||
     null
 
-  const cuisine = offer.restaurants?.categories?.name || 'Restaurant'
-  const rawAddress = offer.restaurants?.address || ''
-  const rawCity = offer.restaurants?.city || ''
-  const showCity = Boolean(rawCity) && !rawAddress.toLowerCase().includes(rawCity.toLowerCase())
-  const placeLabel = rawAddress ? `${rawAddress}${showCity ? `, ${rawCity}` : ''}` : rawCity
-  const locationLine = placeLabel ? `${cuisine} · ${placeLabel}` : cuisine
+  const cuisine = restaurant?.categories?.name || ''
+  const rawAddress = restaurant?.address || ''
+  const rawCity = restaurant?.city || ''
+  const areaCity = restaurant?.area
+    ? [restaurant.area, rawCity].filter(Boolean).join(' · ')
+    : ''
+  const placeLabel = rawAddress || rawCity
+  const locationLine = [cuisine, placeLabel].filter(Boolean).join(' · ')
 
   return (
     <article className="esr-restaurant-card group relative flex h-full flex-col overflow-hidden rounded-[19px] border border-[var(--border)] bg-white">
       <a
-        href={`#restaurant/${encodeURIComponent(offer.restaurants?.id || offer.restaurant_id)}`}
+        href={`#restaurant/${encodeURIComponent(restaurant?.id || offer?.restaurant_id || '')}`}
         aria-label={`Explore ${restaurantName}`}
         onClick={(event) => {
           event.preventDefault()
@@ -1151,7 +1170,7 @@ function OfferCard({
               <span className="esr-serif text-2xl text-[var(--plum)]">{restaurantName}</span>
             </div>
           )}
-          {showOfferDetails && (
+          {showOfferDetails && offer && (
             <span className="absolute bottom-3 left-3 rounded-full bg-[var(--surface-muted)] px-3 py-2 text-xs font-semibold tracking-wide text-[var(--plum)]">
               {pct}% OFF · DINE-IN
             </span>
@@ -1160,13 +1179,14 @@ function OfferCard({
         <div className="flex flex-1 flex-col px-5 pb-4 pt-4">
           <h3 className="esr-serif text-2xl font-normal leading-snug">{restaurantName}</h3>
           <p className="mt-1 line-clamp-2 min-h-6 text-sm leading-6 text-[var(--muted)]">{locationLine}</p>
-          {typeof distanceM === 'number' && (
+          {areaCity && <p className="text-sm leading-6 text-[var(--muted)]">{areaCity}</p>}
+          {typeof distanceM === 'number' && restaurant?.lat != null && restaurant.lng != null && (
             <p className="mt-1 text-sm font-medium text-[var(--plum)]">
               {distanceM} m away
             </p>
           )}
           <div className="mt-auto flex min-h-14 items-center justify-between gap-3 border-t border-dashed border-[var(--border)] pt-3">
-            {showOfferDetails && (
+            {showOfferDetails && offer && (
               <span className="text-sm font-semibold text-[var(--crimson)]">
                 Approx. PKR {offer.discounted_price.toLocaleString('en-US')} / person
               </span>
@@ -1177,7 +1197,7 @@ function OfferCard({
           </div>
         </div>
       </a>
-      <button
+      {offer && <button
         type="button"
         aria-label={`Save ${restaurantName}`}
         aria-pressed={Boolean(isSaved)}
@@ -1189,7 +1209,7 @@ function OfferCard({
         className="absolute right-3 top-3 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border)] bg-white text-[var(--plum)] shadow-sm transition-colors hover:bg-[var(--surface-muted)]"
       >
         <Heart aria-hidden="true" size={19} className={isSaved ? 'fill-[var(--crimson)] text-[var(--crimson)]' : ''} />
-      </button>
+      </button>}
     </article>
   )
 }

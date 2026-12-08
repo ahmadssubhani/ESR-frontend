@@ -22,7 +22,12 @@ export default function SiteFooter() {
   if (pathname === '/business') {
     return (
       <footer className="mt-auto border-t border-[var(--border)] bg-[var(--surface-muted)] px-4 py-6 text-center text-sm text-[var(--muted)]">
-        Pakistani dining, better together
+        <p>Pakistani dining, better together</p>
+        <p className="mt-2">
+          Powered by <a className="underline underline-offset-2" href="https://www.geoapify.com" target="_blank" rel="noopener noreferrer">Geoapify</a>
+          {' · '}
+          <a className="underline underline-offset-2" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
+        </p>
       </footer>
     )
   }
@@ -76,6 +81,11 @@ export default function SiteFooter() {
         <div className="max-w-6xl mx-auto px-4 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-sm">
           <p>© {new Date().getFullYear()} ESR. All rights reserved.</p>
           <p>Founded in Pakistan · Since 2016</p>
+          <p>
+            Powered by <a className="underline underline-offset-2" href="https://www.geoapify.com" target="_blank" rel="noopener noreferrer">Geoapify</a>
+            {' · '}
+            <a className="underline underline-offset-2" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
+          </p>
         </div>
       </div>
     </footer>

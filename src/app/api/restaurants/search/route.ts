@@ -49,14 +49,20 @@ type GeoFeature = {
 type OfferRow = {
   id: string
   name: string
+  description: string | null
   original_price: number | string
   discounted_price: number | string
   image_url: string | null
   valid_from: string
   valid_till: string
+  minimum_bill: number | null
+  maximum_saving: number | null
   approval_status: boolean
   is_redeemable: boolean
   is_bumper: boolean
+  status: 'active' | 'paused'
+  created_at: string
+  updated_at: string
 }
 
 type CatalogRow = {
@@ -64,6 +70,7 @@ type CatalogRow = {
   name: string
   address: string | null
   city: string | null
+  area: string | null
   category_names: string[] | null
   lat: number | null
   lng: number | null
@@ -75,11 +82,35 @@ type CatalogRow = {
 type ActiveOffer = {
   id: string
   name: string
+  description: string | null
   original_price: number
   discounted_price: number
   discount_pct: number
   image_url: string | null
+  valid_from: string
   valid_till: string
+  minimum_bill: number | null
+  maximum_saving: number | null
+  created_at: string
+  updated_at: string
+}
+
+type SearchResult = {
+  id: string
+  name: string
+  address: string
+  city: string | null
+  area: string | null
+  lat: number | null
+  lng: number | null
+  distanceM?: number
+  rating: number | null
+  ratingCount: number | null
+  category: string
+  cuisine: string | null
+  photoUrl: string | null
+  restaurantId: string | null
+  offer: ActiveOffer | null
 }
 
 const PAGE_SIZE = 100
@@ -166,6 +197,7 @@ function pickActiveOffer(offers: OfferRow[] | null): ActiveOffer | null {
         o.approval_status &&
         o.is_redeemable &&
         !o.is_bumper &&
+        o.status === 'active' &&
         new Date(o.valid_from).getTime() <= now &&
         new Date(o.valid_till).getTime() >= now
     )
@@ -175,11 +207,17 @@ function pickActiveOffer(offers: OfferRow[] | null): ActiveOffer | null {
       return {
         id: o.id,
         name: o.name,
+        description: o.description,
         original_price: original,
         discounted_price: discounted,
         discount_pct: original > 0 ? Math.round(100 - (discounted / original) * 100) : 0,
         image_url: o.image_url,
+        valid_from: o.valid_from,
         valid_till: o.valid_till,
+        minimum_bill: o.minimum_bill,
+        maximum_saving: o.maximum_saving,
+        created_at: o.created_at,
+        updated_at: o.updated_at,
       } satisfies ActiveOffer
     })
     .sort((a, b) => b.discount_pct - a.discount_pct)
@@ -187,21 +225,31 @@ function pickActiveOffer(offers: OfferRow[] | null): ActiveOffer | null {
 }
 
 /** Returns null when our own database could not be read (so the caller knows the data is incomplete). */
-async function loadCatalog(lat: number, lng: number, radiusM: number): Promise<CatalogRow[] | null> {
+async function loadCatalog(
+  lat: number,
+  lng: number,
+  radiusM: number,
+  cityName: string | null
+): Promise<CatalogRow[] | null> {
   try {
     const box = boundingBox(lat, lng, radiusM)
     const supabase = createServiceClient()
-    const { data, error } = await supabase
+    let query = supabase
       .from('restaurants')
       .select(
-        'id, name, address, city, category_names, lat, lng, cover_url, tags, offers(id, name, original_price, discounted_price, image_url, valid_from, valid_till, approval_status, is_redeemable, is_bumper)'
+        'id, name, address, city, area, category_names, lat, lng, cover_url, tags, offers(id, name, description, original_price, discounted_price, image_url, valid_from, valid_till, minimum_bill, maximum_saving, approval_status, is_redeemable, is_bumper, status, created_at, updated_at)'
       )
       .eq('is_active', true)
-      .gte('lat', box.minLat)
-      .lte('lat', box.maxLat)
-      .gte('lng', box.minLng)
-      .lte('lng', box.maxLng)
-      .limit(2000)
+    if (cityName) {
+      query = query.ilike('city', cityName)
+    } else {
+      query = query
+        .gte('lat', box.minLat)
+        .lte('lat', box.maxLat)
+        .gte('lng', box.minLng)
+        .lte('lng', box.maxLng)
+    }
+    const { data, error } = await query.limit(2000)
     if (error) {
       console.error('search: catalog lookup failed', error.message)
       return null
@@ -232,6 +280,7 @@ function matchesCatalogFilter(restaurant: CatalogRow, query: string, category: R
     restaurant.name,
     restaurant.address || '',
     restaurant.city || '',
+    restaurant.area || '',
     ...(restaurant.category_names || []),
     ...(restaurant.tags || []),
   ]
@@ -321,6 +370,7 @@ export async function GET(request: NextRequest) {
   let centre: { lat: number; lng: number }
   let radiusM: number
   let citySlug: string | null = null
+  let cityName: string | null = null
   let area = ''
   let areaResolved: boolean | null = null
 
@@ -343,6 +393,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unknown or missing city' }, { status: 400 })
     }
     citySlug = city.slug
+    cityName = city.name
     area = (sp.get('area') || '').trim().slice(0, 60)
     centre = { lat: city.lat, lng: city.lng }
     radiusM = city.radiusM
@@ -383,7 +434,7 @@ export async function GET(request: NextRequest) {
       geoMs = Date.now() - t0
       return r
     }),
-    withTimeout(loadCatalog(centre.lat, centre.lng, radiusM), CATALOG_TIMEOUT_MS, null).then((r) => {
+    withTimeout(loadCatalog(centre.lat, centre.lng, radiusM, hasCoords ? null : cityName), CATALOG_TIMEOUT_MS, null).then((r) => {
       catalogMs = Date.now() - t0
       return r
     }),
@@ -401,7 +452,7 @@ export async function GET(request: NextRequest) {
 
   const seen = new Set<string>()
   const matchedCatalogIds = new Set<string>()
-  const results = kept.flatMap((f) => {
+  const results: SearchResult[] = kept.flatMap((f) => {
     const p = f.properties || {}
     const lat = p.lat
     const lng = p.lon
@@ -431,6 +482,8 @@ export async function GET(request: NextRequest) {
         id,
         name,
         address: p.formatted || p.address_line2 || p.address_line1 || '',
+        city: match?.city ?? cityName ?? p.city ?? null,
+        area: match?.area ?? p.suburb ?? null,
         lat,
         lng,
         distanceM,
@@ -445,19 +498,28 @@ export async function GET(request: NextRequest) {
     ]
   })
 
-  if (hasCoords) {
+  if (hasCoords || citySlug) {
     for (const restaurant of catalog) {
       if (
         matchedCatalogIds.has(restaurant.id) ||
-        restaurant.lat == null ||
-        restaurant.lng == null ||
         !matchesCatalogFilter(restaurant, q.toLowerCase(), category)
       ) {
         continue
       }
 
-      const exactDistanceM = distanceMeters(centre.lat, centre.lng, restaurant.lat, restaurant.lng)
-      if (exactDistanceM > radiusM) continue
+      let exactDistanceM: number | undefined
+      if (hasCoords) {
+        if (restaurant.lat == null || restaurant.lng == null) continue
+        exactDistanceM = distanceMeters(centre.lat, centre.lng, restaurant.lat, restaurant.lng)
+        if (exactDistanceM > radiusM) continue
+      } else if (area) {
+        const areaMatches = `${restaurant.area || ''} ${restaurant.address || ''}`
+          .toLowerCase()
+          .includes(area.toLowerCase())
+        const withinArea = restaurant.lat != null && restaurant.lng != null &&
+          distanceMeters(centre.lat, centre.lng, restaurant.lat, restaurant.lng) <= radiusM
+        if (!areaMatches && !withinArea) continue
+      }
 
       const id = `catalog-${restaurant.id}`
       if (seen.has(id)) continue
@@ -466,9 +528,11 @@ export async function GET(request: NextRequest) {
         id,
         name: restaurant.name,
         address: restaurant.address || restaurant.city || '',
+        city: restaurant.city,
+        area: restaurant.area,
         lat: restaurant.lat,
         lng: restaurant.lng,
-        distanceM: Math.round(exactDistanceM),
+        distanceM: exactDistanceM === undefined ? undefined : Math.round(exactDistanceM),
         rating: null,
         ratingCount: null,
         category: 'restaurant',

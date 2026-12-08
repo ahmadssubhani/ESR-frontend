@@ -13,6 +13,8 @@ interface Offer {
   description: string | null
   original_price: number
   discounted_price: number
+  minimum_bill?: number | null
+  maximum_saving?: number | null
   image_url: string | null
   valid_from: string
   valid_till: string
@@ -23,6 +25,7 @@ interface Restaurant {
   id: string
   name: string
   city?: string | null
+  area?: string | null
   address?: string | null
   country?: string | null
   phone_number?: string | null
@@ -183,7 +186,7 @@ export default function RestaurantDetailView({
   const [liveMessage, setLiveMessage] = useState('')
   const [copied, setCopied] = useState(false)
   const [reviews, setReviews] = useState<Review[]>(() =>
-    demoMode || !isUuid(restaurant.id) ? getGeneratedReviews(restaurant) : []
+    demoMode ? getGeneratedReviews(restaurant) : []
   )
   const [reviewSort, setReviewSort] = useState('recent')
   const [visibleReviewCount, setVisibleReviewCount] = useState(6)
@@ -192,14 +195,24 @@ export default function RestaurantDetailView({
   const headingRef = useRef<HTMLHeadingElement>(null)
   const panelRefs = useRef(new Map<string, HTMLDivElement>())
   const restaurantKey = restaurant.id
-  const category = restaurant.categories?.name || restaurant.restaurant_type || 'Restaurant'
-  const city = restaurant.city || 'Pakistan'
-  const address = restaurant.address || city
+  const category = restaurant.categories?.name || restaurant.restaurant_type || ''
+  const city = restaurant.city || ''
+  const area = restaurant.area || ''
+  const address = restaurant.address || ''
+  const locationParts = [address]
+  if (area && !address.toLowerCase().includes(area.toLowerCase())) locationParts.push(area)
+  if (city && !locationParts.some((part) => part.toLowerCase().includes(city.toLowerCase()))) {
+    locationParts.push(city)
+  }
+  if (restaurant.country) {
+    locationParts.push(restaurant.country === 'PK' ? 'Pakistan' : restaurant.country)
+  }
+  const locationText = locationParts.filter(Boolean).join(', ')
   const image = discoverImage(restaurant, offers)
   const isKarachiDemo = restaurant.id === 'demo-karachi-karahi'
   const phone = restaurant.phone_number || (isKarachiDemo ? '+92 300 1234567' : '')
-  const hours = restaurant.opening_hours || '12:00–00:00'
-  const tags = restaurant.tags?.length ? restaurant.tags : ['Family seating', 'Halal', 'Parking', 'Air conditioning']
+  const hours = restaurant.opening_hours || ''
+  const tags = restaurant.tags ?? []
 
   useEffect(() => {
     headingRef.current?.focus()
@@ -418,7 +431,7 @@ export default function RestaurantDetailView({
 
   const mapUrl = restaurant.lat != null && restaurant.lng != null
     ? `https://www.google.com/maps/search/?api=1&query=${restaurant.lat},${restaurant.lng}`
-    : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${restaurant.name} ${address} ${city}`)}`
+    : null
 
   return (
     <main className="esr-restaurant-detail mx-auto max-w-[1140px] space-y-12 px-4 py-8 sm:px-6 lg:py-12">
@@ -429,24 +442,24 @@ export default function RestaurantDetailView({
 
       <section className="grid items-center gap-8 lg:grid-cols-[1fr_380px] lg:gap-16" aria-labelledby="restaurant-title">
         <div className="order-2 space-y-5 lg:order-1">
-          <p className="esr-eyebrow">{city} · {category} · HALAL DINING</p>
+          <p className="esr-eyebrow">{[city, category].filter(Boolean).join(' · ')}{tags.includes('Halal') ? ' · HALAL DINING' : ''}</p>
           <h1 id="restaurant-title" ref={headingRef} tabIndex={-1} className="esr-serif max-w-2xl text-4xl font-normal leading-tight focus-visible:outline-offset-4 sm:text-5xl">
             {restaurant.name}
           </h1>
-          <p className="max-w-2xl text-base leading-7 text-[var(--muted)]">
-            {restaurant.description || `A welcoming ${category.toLowerCase()} dining spot in ${address}, serving local favourites and fresh meals made to share.`}
-          </p>
+          {restaurant.description && (
+            <p className="max-w-2xl text-base leading-7 text-[var(--muted)]">{restaurant.description}</p>
+          )}
           <ul className="space-y-3 text-sm text-[var(--muted)]">
-            <li className="flex items-start gap-2">
-              <MapPin aria-hidden="true" className="mt-0.5 shrink-0 text-[var(--crimson)]" size={18} />
-              <span>
-                {address.toLowerCase().includes('pakistan')
-                  ? address
-                  : `${address}${address.toLowerCase().includes(city.toLowerCase()) ? '' : `, ${city}`}, ${restaurant.country || 'Pakistan'}`}
-              </span>
-            </li>
+            {locationText && (
+              <li className="flex items-start gap-2">
+                <MapPin aria-hidden="true" className="mt-0.5 shrink-0 text-[var(--crimson)]" size={18} />
+                <span>{locationText}</span>
+              </li>
+            )}
             {phone && <li className="flex items-center gap-2"><span aria-hidden="true">☎</span><a className="underline underline-offset-2" href={`tel:${phone.replace(/[^\d+]/g, '')}`}>{phone}</a></li>}
-            <li className="flex items-center gap-2"><Clock3 aria-hidden="true" className="text-[var(--crimson)]" size={18} />Hours: {hours} · PKR {offers[0]?.discounted_price.toLocaleString() || '1,500'} per person</li>
+            {(hours || offers[0]) && (
+              <li className="flex items-center gap-2"><Clock3 aria-hidden="true" className="text-[var(--crimson)]" size={18} />{hours ? `Hours: ${hours}` : ''}{hours && offers[0] ? ' · ' : ''}{offers[0] ? `PKR ${offers[0].discounted_price.toLocaleString()} per person` : ''}</li>
+            )}
           </ul>
           <button type="button" aria-pressed={saved} onClick={toggleSavedRestaurant} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--border)] bg-white px-4 py-2 text-sm font-medium text-[var(--plum)] transition-colors hover:bg-[var(--surface-muted)]">
             <Heart aria-hidden="true" size={18} className={saved ? 'fill-[var(--crimson)] text-[var(--crimson)]' : ''} />
@@ -466,24 +479,32 @@ export default function RestaurantDetailView({
       </section>
 
       <section className="flex flex-col gap-4 border-y border-[var(--border)] py-5 sm:flex-row sm:items-center sm:justify-between" aria-label="Restaurant amenities and location">
-        <ul className="flex flex-wrap gap-2">
-          {tags.map((tag) => <li key={tag} className="rounded-full border border-[var(--border)] bg-white px-3 py-2 text-sm text-[var(--plum)]">{tag}</li>)}
-        </ul>
+        {tags.length > 0 && (
+          <ul className="flex flex-wrap gap-2">
+            {tags.map((tag) => <li key={tag} className="rounded-full border border-[var(--border)] bg-white px-3 py-2 text-sm text-[var(--plum)]">{tag}</li>)}
+          </ul>
+        )}
         <p className="flex flex-wrap items-center gap-2 text-sm text-[var(--muted)]">
-          <span>{category}</span><span aria-hidden="true">·</span>
-          <a href={mapUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 font-semibold text-[var(--crimson)] underline-offset-2 hover:underline">
-            Open map <span aria-hidden="true">↗</span><span className="sr-only">(opens in new tab)</span>
-          </a>
+          {category && <span>{category}</span>}
+          {mapUrl && (
+            <>
+              {category && <span aria-hidden="true">·</span>}
+              <a href={mapUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 font-semibold text-[var(--crimson)] underline-offset-2 hover:underline">
+                Open map <span aria-hidden="true">↗</span><span className="sr-only">(opens in new tab)</span>
+              </a>
+            </>
+          )}
         </p>
       </section>
 
-      <section className="space-y-5" aria-labelledby="restaurant-offers-title">
-        <div>
-          <p className="esr-eyebrow">A little extra value</p>
-          <h2 id="restaurant-offers-title" className="esr-serif mt-2 text-3xl font-normal sm:text-4xl">Offers at this restaurant</h2>
-        </div>
+      <section className="space-y-5" aria-label="Restaurant offers">
         {offers.length ? (
-          <div className="space-y-4">
+          <>
+            <div>
+              <p className="esr-eyebrow">A little extra value</p>
+              <h2 id="restaurant-offers-title" className="esr-serif mt-2 text-3xl font-normal sm:text-4xl">Offers at this restaurant</h2>
+            </div>
+            <div className="space-y-4">
             {offers.map((offer) => {
               const isOpen = expandedOfferId === offer.id
               const panelId = `voucher-panel-${offer.id}`
@@ -493,11 +514,17 @@ export default function RestaurantDetailView({
                 <article key={offer.id} className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-5 sm:p-6">
                   <div className="grid gap-5 lg:grid-cols-[1fr_auto] lg:items-center">
                     <div className="space-y-2">
-                      <p className="esr-eyebrow">{percent}% off · Every day</p>
+                      <p className="esr-eyebrow">{percent}% off</p>
                       <h3 className="esr-serif text-2xl font-normal">{defaultTitle}</h3>
-                      <p className="text-sm leading-6 text-[var(--muted)]">Minimum bill PKR 1,000 · Maximum saving PKR 2,500</p>
+                      {(offer.minimum_bill != null || offer.maximum_saving != null) && (
+                        <p className="text-sm leading-6 text-[var(--muted)]">
+                          {offer.minimum_bill != null && `Minimum bill PKR ${offer.minimum_bill.toLocaleString()}`}
+                          {offer.minimum_bill != null && offer.maximum_saving != null && ' · '}
+                          {offer.maximum_saving != null && `Maximum saving PKR ${offer.maximum_saving.toLocaleString()}`}
+                        </p>
+                      )}
                       <p className="text-sm leading-6 text-[var(--muted)]">Valid {readableDate(offer.valid_from)} to {readableDate(offer.valid_till)}</p>
-                      <p className="text-sm leading-6 text-[var(--muted)]">Dine-in only. Not combinable with other offers.</p>
+                      {offer.description && <p className="text-sm leading-6 text-[var(--muted)]">{offer.description}</p>}
                     </div>
                     <button
                       type="button"
@@ -555,7 +582,7 @@ export default function RestaurantDetailView({
                             </button>
                           </div>
                         ) : isClaiming ? <p className="text-sm text-[var(--muted)]">Preparing your voucher…</p> : null}
-                        <p className="text-sm leading-6 text-[var(--muted)]">Dine-in only. Present your active ESR voucher before payment. Not combinable with other offers.</p>
+                        {demoMode && <p className="text-sm leading-6 text-[var(--muted)]">Dine-in only. Present your active ESR voucher before payment. Not combinable with other offers.</p>}
                       </div>
                     )}
                     {claimError && <p className="mt-3 text-sm font-semibold text-[var(--crimson)]">{claimError}</p>}
@@ -564,7 +591,8 @@ export default function RestaurantDetailView({
                 </article>
               )
             })}
-          </div>
+            </div>
+          </>
         ) : <p className="text-sm text-[var(--muted)]">There are no current offers at this restaurant.</p>}
       </section>
 
