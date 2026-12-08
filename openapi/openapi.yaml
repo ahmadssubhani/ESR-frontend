@@ -207,24 +207,6 @@ paths:
                   format: email
                 password:
                   type: string
-    options:
-      summary: OPTIONS auth login
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Auth
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
   /api/auth/logout:
     post:
       summary: POST auth logout
@@ -249,24 +231,6 @@ paths:
         content:
           application/json:
             schema: *a1
-    options:
-      summary: OPTIONS auth logout
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Auth
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
   /api/auth/refresh:
     post:
       summary: Refresh access token
@@ -297,24 +261,6 @@ paths:
               properties:
                 refresh_token:
                   type: string
-    options:
-      summary: OPTIONS auth refresh
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Auth
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
   /api/auth/signup:
     post:
       summary: Register new user
@@ -351,24 +297,6 @@ paths:
                   minLength: 8
                 full_name:
                   type: string
-    options:
-      summary: OPTIONS auth signup
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Auth
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
   /api/coupons/apply:
     post:
       summary: Apply coupon code
@@ -516,24 +444,6 @@ paths:
                 platform:
                   type: string
                   example: ios
-    options:
-      summary: OPTIONS devices register
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Devices
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
   /api/feed/stories:
     get:
       summary: GET feed stories
@@ -590,45 +500,9 @@ paths:
           content:
             application/json:
               schema: *a2
-    options:
-      summary: OPTIONS me reviews
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Me
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
   /api/me/vouchers:
     get:
       summary: GET me vouchers
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Me
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-    options:
-      summary: OPTIONS me vouchers
       description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
         <access_token>` when security is required."
       tags:
@@ -1446,24 +1320,6 @@ paths:
   /api/health:
     get:
       summary: Flask admin health check
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Flask
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-    options:
-      summary: OPTIONS health
       description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
         <access_token>` when security is required."
       tags:
