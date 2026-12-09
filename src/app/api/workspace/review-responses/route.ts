@@ -6,7 +6,7 @@ export async function POST(request: NextRequest) {
   const { data: { user } } = await getApiUser(supabase)
   if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 })
   const { data: profile } = await supabase.from('profiles').select('role, restaurant_id, status').eq('id', user.id).single()
-  if (!profile || !['admin', 'restaurant'].includes(profile.role) || profile.status === 'suspended') {
+  if (!profile || !['owner', 'restaurant'].includes(profile.role) || !profile.restaurant_id || profile.status === 'suspended') {
     return NextResponse.json({ error: 'Workspace access required.' }, { status: 403 })
   }
   const body: unknown = await request.json().catch(() => null)
@@ -18,7 +18,7 @@ export async function POST(request: NextRequest) {
   const admin = await createAdminClient()
   const { data: review } = await admin.from('reviews').select('id, restaurant_id').eq('id', review_id).maybeSingle()
   if (!review) return NextResponse.json({ error: 'Review not found.' }, { status: 404 })
-  if (profile.role === 'restaurant' && review.restaurant_id !== profile.restaurant_id) {
+  if (review.restaurant_id !== profile.restaurant_id) {
     return NextResponse.json({ error: 'You can only respond to reviews for your restaurant.' }, { status: 403 })
   }
   const { error } = await admin.from('review_responses').upsert({

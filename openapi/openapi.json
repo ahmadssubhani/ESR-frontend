@@ -3,7 +3,7 @@
   "info": {
     "title": "ESR Mobile & REST API",
     "version": "1.0.0",
-    "description": "Auto-generated from `npm run mobile:api`. Covers esr-web-frontend `/api/*` and Flask JSON routes. MY-esr duplicate folder is excluded. Authenticate with Bearer JWT from Supabase or `POST /api/auth/login`."
+    "description": "Auto-generated from `npm run mobile:api`. Covers ESR web `/api/*` routes. Authenticate with Bearer JWT from Supabase or `POST /api/auth/login`."
   },
   "servers": [
     {
@@ -13,14 +13,6 @@
     {
       "url": "http://localhost:3000",
       "description": "Local Next.js"
-    },
-    {
-      "url": "https://esr-flask-admin.vercel.app",
-      "description": "Flask JSON (if deployed)"
-    },
-    {
-      "url": "http://localhost:5000",
-      "description": "Local Flask admin"
     }
   ],
   "tags": [
@@ -58,20 +50,6 @@
       "name": "Feed"
     },
     {
-      "name": "Ads"
-    },
-    {
-      "name": "Admin",
-      "description": "Admin or owner role required"
-    },
-    {
-      "name": "Meta"
-    },
-    {
-      "name": "Flask",
-      "description": "esr-flask-admin JSON endpoints"
-    },
-    {
       "name": "API"
     }
   ],
@@ -82,12 +60,6 @@
         "scheme": "bearer",
         "bearerFormat": "JWT",
         "description": "Supabase access_token"
-      },
-      "flaskSession": {
-        "type": "apiKey",
-        "in": "cookie",
-        "name": "session",
-        "description": "Flask admin session after HTML login"
       }
     },
     "schemas": {
@@ -106,254 +78,6 @@
     }
   },
   "paths": {
-    "/api/admin/analytics": {
-      "get": {
-        "summary": "Admin analytics KPIs",
-        "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
-        "tags": [
-          "Admin"
-        ],
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "x-admin-only": true
-      }
-    },
-    "/api/admin/discount-availed": {
-      "get": {
-        "summary": "GET admin discount-availed",
-        "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
-        "tags": [
-          "Admin"
-        ],
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "x-admin-only": true
-      }
-    },
-    "/api/admin/users": {
-      "get": {
-        "summary": "GET admin users",
-        "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
-        "tags": [
-          "Admin"
-        ],
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "x-admin-only": true
-      },
-      "put": {
-        "summary": "PUT admin users",
-        "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
-        "tags": [
-          "Admin"
-        ],
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "x-admin-only": true
-      }
-    },
-    "/api/ads": {
-      "get": {
-        "summary": "GET ads",
-        "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
-        "tags": [
-          "Ads"
-        ],
-        "security": [],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "summary": "POST ads",
-        "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
-        "tags": [
-          "Ads"
-        ],
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/auth/login": {
       "post": {
         "summary": "Email/password login (mobile)",
@@ -413,6 +137,42 @@
             }
           }
         }
+      },
+      "options": {
+        "summary": "OPTIONS auth login",
+        "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
+        "tags": [
+          "Auth"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/auth/logout": {
@@ -458,6 +218,42 @@
               "schema": {
                 "type": "object",
                 "additionalProperties": true
+              }
+            }
+          }
+        }
+      },
+      "options": {
+        "summary": "OPTIONS auth logout",
+        "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
+        "tags": [
+          "Auth"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
               }
             }
           }
@@ -512,6 +308,42 @@
                 "properties": {
                   "refresh_token": {
                     "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "options": {
+        "summary": "OPTIONS auth refresh",
+        "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
+        "tags": [
+          "Auth"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
                   }
                 }
               }
@@ -576,6 +408,42 @@
                   },
                   "full_name": {
                     "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "options": {
+        "summary": "OPTIONS auth signup",
+        "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
+        "tags": [
+          "Auth"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
                   }
                 }
               }
@@ -874,6 +742,46 @@
             }
           }
         }
+      },
+      "options": {
+        "summary": "OPTIONS devices register",
+        "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
+        "tags": [
+          "Devices"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/feed/stories": {
@@ -994,11 +902,91 @@
             }
           }
         }
+      },
+      "options": {
+        "summary": "OPTIONS me reviews",
+        "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
+        "tags": [
+          "Me"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/me/vouchers": {
       "get": {
         "summary": "GET me vouchers",
+        "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
+        "tags": [
+          "Me"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "options": {
+        "summary": "OPTIONS me vouchers",
         "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
         "tags": [
           "Me"
@@ -1533,6 +1521,48 @@
         }
       }
     },
+    "/api/restaurant/verify-code": {
+      "post": {
+        "summary": "POST restaurant verify-code",
+        "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
+        "tags": [
+          "API"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/restaurants/featured": {
       "get": {
         "summary": "GET restaurants featured",
@@ -1709,18 +1739,16 @@
             }
           }
         }
-      },
-      "post": {
-        "summary": "POST restaurants",
+      }
+    },
+    "/api/restaurants/search": {
+      "get": {
+        "summary": "GET restaurants search",
         "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
         "tags": [
           "Restaurants"
         ],
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
+        "security": [],
         "responses": {
           "200": {
             "description": "OK",
@@ -1838,56 +1866,6 @@
       },
       "put": {
         "summary": "PUT restaurants {id}",
-        "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
-        "tags": [
-          "Restaurants"
-        ],
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ]
-      },
-      "delete": {
-        "summary": "DELETE restaurants {id}",
         "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
         "tags": [
           "Restaurants"
@@ -2297,106 +2275,6 @@
             }
           }
         ]
-      },
-      "put": {
-        "summary": "PUT reviews {id}",
-        "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
-        "tags": [
-          "Reviews"
-        ],
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ]
-      },
-      "delete": {
-        "summary": "DELETE reviews {id}",
-        "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
-        "tags": [
-          "Reviews"
-        ],
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ]
       }
     },
     "/api/tags/{restaurantId}": {
@@ -2445,84 +2323,6 @@
             }
           }
         ]
-      }
-    },
-    "/api/version": {
-      "get": {
-        "summary": "GET version",
-        "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
-        "tags": [
-          "Meta"
-        ],
-        "security": [],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "summary": "POST version",
-        "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
-        "tags": [
-          "Meta"
-        ],
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
       }
     },
     "/api/wishlist": {
@@ -2659,14 +2459,18 @@
         ]
       }
     },
-    "/api/health": {
-      "get": {
-        "summary": "Flask admin health check",
+    "/api/workspace/offers": {
+      "post": {
+        "summary": "POST workspace offers",
         "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
         "tags": [
-          "Flask"
+          "API"
         ],
-        "security": [],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -2697,59 +2501,16 @@
         }
       }
     },
-    "/api/live/pulse": {
-      "get": {
-        "summary": "Flask live dashboard pulse",
-        "description": "Requires Flask admin session cookie.",
-        "tags": [
-          "Flask"
-        ],
-        "security": [
-          {
-            "flaskSession": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "x-admin-only": true
-      }
-    },
-    "/api/live/vouchers": {
-      "get": {
-        "summary": "Flask live voucher feed",
+    "/api/workspace/offers/{id}": {
+      "put": {
+        "summary": "PUT workspace offers {id}",
         "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
         "tags": [
-          "Flask"
+          "API"
         ],
         "security": [
           {
-            "flaskSession": []
+            "bearerAuth": []
           }
         ],
         "responses": {
@@ -2780,7 +2541,108 @@
             }
           }
         },
-        "x-admin-only": true
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "patch": {
+        "summary": "PATCH workspace offers {id}",
+        "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
+        "tags": [
+          "API"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/workspace/review-responses": {
+      "post": {
+        "summary": "POST workspace review-responses",
+        "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
+        "tags": [
+          "API"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     }
   }

@@ -1,60 +1,22 @@
-import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
-import { PREVIEW_RESTAURANT, WORKSPACE_PREVIEW_COOKIE } from '@/lib/workspace-preview'
 
-export type AdminSessionContext =
-  | { mode: 'live'; supabase: Awaited<ReturnType<typeof createClient>>; userId: string; fullName: string }
-  | { mode: 'preview'; fullName: string }
-
-export type RestaurantSessionContext =
-  | { mode: 'live'; supabase: Awaited<ReturnType<typeof createClient>>; userId: string; restaurantId: string; fullName: string }
-  | { mode: 'preview'; restaurantId: string; fullName: string }
-
-export async function getAdminWorkspaceContext(): Promise<AdminSessionContext> {
+export async function getRestaurantWorkspaceContext() {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) redirect('/business')
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role, full_name')
-    .eq('id', user.id)
-    .single()
-  if (profile?.role !== 'admin') redirect('/business')
-  const previewRole = (await cookies()).get(WORKSPACE_PREVIEW_COOKIE)?.value
-  if (previewRole === 'admin') return { mode: 'preview', fullName: 'ESR' }
-  return {
-    mode: 'live',
-    supabase,
-    userId: user.id,
-    fullName: profile.full_name || 'Admin',
-  }
-}
+  if (!user) redirect('/auth/login?role=restaurant')
 
-export async function getRestaurantWorkspaceContext(): Promise<RestaurantSessionContext> {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) redirect('/business')
-  const { data: profile } = await supabase
+  const { data: profile, error } = await supabase
     .from('profiles')
     .select('role, restaurant_id, status, full_name')
     .eq('id', user.id)
     .single()
-  if (profile?.role === 'admin') {
-    const previewRole = (await cookies()).get(WORKSPACE_PREVIEW_COOKIE)?.value
-    if (previewRole === 'restaurant') {
-      return {
-        mode: 'preview',
-        restaurantId: PREVIEW_RESTAURANT.id,
-        fullName: PREVIEW_RESTAURANT.name,
-      }
-    }
-    redirect('/admin/dashboard')
+  if (error || !profile || !['restaurant', 'owner'].includes(profile.role) || !profile.restaurant_id) {
+    redirect('/auth/login?role=restaurant')
   }
-  if (!profile || profile.role !== 'restaurant' || !profile.restaurant_id) redirect('/business')
-  if (profile.status === 'suspended') redirect('/business?error=suspended')
+  if (profile.status === 'suspended') redirect('/auth/login?role=restaurant&error=suspended')
+
   return {
-    mode: 'live',
     supabase,
     userId: user.id,
     restaurantId: profile.restaurant_id,

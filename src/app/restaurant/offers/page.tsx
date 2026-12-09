@@ -1,6 +1,5 @@
 import WorkspaceOffers from '@/components/workspace/WorkspaceOffers'
 import { getRestaurantWorkspaceContext } from '@/lib/workspace-auth'
-import { PREVIEW_OFFERS, PREVIEW_RESTAURANT } from '@/lib/workspace-preview'
 
 type OfferRow = {
   id: string
@@ -24,17 +23,6 @@ function currentTimestamp() {
 export default async function RestaurantOffersPage() {
   const ctx = await getRestaurantWorkspaceContext()
   const now = currentTimestamp()
-
-  if (ctx.mode === 'preview') {
-    return (
-      <WorkspaceOffers
-        offers={PREVIEW_OFFERS.filter((o) => o.restaurant_id === ctx.restaurantId)}
-        restaurants={[{ id: PREVIEW_RESTAURANT.id, name: PREVIEW_RESTAURANT.name }]}
-        restaurantId={ctx.restaurantId}
-        previewMode
-      />
-    )
-  }
 
   const [{ data: offers }, { data: restaurant }] = await Promise.all([
     ctx.supabase

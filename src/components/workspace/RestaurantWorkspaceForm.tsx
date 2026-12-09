@@ -40,7 +40,6 @@ export default function RestaurantWorkspaceForm({
   startEditing = false,
   headingEyebrow,
   headingTitle,
-  previewMode = false,
   onSaved,
 }: {
   restaurant: RestaurantData | null
@@ -49,7 +48,6 @@ export default function RestaurantWorkspaceForm({
   startEditing?: boolean
   headingEyebrow?: string
   headingTitle?: string
-  previewMode?: boolean
   onSaved?: () => void
 }) {
   const [editing, setEditing] = useState(!readOnlyToggle || startEditing)
@@ -153,25 +151,6 @@ export default function RestaurantWorkspaceForm({
     setLoading(true)
     setError('')
     setMessage('')
-
-    if (previewMode) {
-      setKeptImages([
-        ...keptImages,
-        ...selectedImages.map((img, index) => ({
-          id: img.id,
-          image_url: img.url,
-          storage_path: null,
-          cover: keptImages.length === 0 && index === 0,
-          sort_order: keptImages.length + index,
-        })),
-      ])
-      setSelectedImages([])
-      setMessage('Restaurant details saved.')
-      if (readOnlyToggle) setEditing(false)
-      setLoading(false)
-      onSaved?.()
-      return
-    }
 
     const payload = {
       ...form,

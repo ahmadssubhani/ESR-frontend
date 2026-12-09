@@ -3,7 +3,7 @@
  * ESR Mobile API + Swagger pipeline
  *
  * 1. Ensures every Next.js /api route uses Bearer-friendly auth (getApiUser)
- * 2. Scans all REST endpoints (Next + Flask JSON)
+ * 2. Scans all Next.js REST endpoints
  * 3. Generates openapi/openapi.yaml, openapi/openapi.json, openapi/mobile-api-manifest.json
  *
  * Usage:
@@ -19,7 +19,6 @@ import yaml from 'yaml'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.join(__dirname, '..')
 const API_ROOT = path.join(ROOT, 'src', 'app', 'api')
-const FLASK_ROOT = path.join(ROOT, '..', 'esr-flask-admin')
 const OPENAPI_DIR = path.join(ROOT, 'openapi')
 
 const args = new Set(process.argv.slice(2))
@@ -31,7 +30,6 @@ const JSON_SCHEMA = { type: 'object', additionalProperties: true }
 const ERR_SCHEMA = { type: 'object', properties: { error: { type: 'string' } } }
 const BEARER = [{ bearerAuth: [] }]
 const PUBLIC = []
-const FLASK_SESSION = [{ flaskSession: [] }]
 
 /** Human-readable summaries (merged with auto-generated entries). */
 const ENRICHMENTS = JSON.parse(
@@ -63,11 +61,7 @@ function scanRouteFile(absPath) {
     /getApiUser\s*\(/.test(text) ||
     /auth\.getUser\s*\(/.test(text) ||
     /Unauthorized/.test(text)
-  const isAdmin = openApiPath.startsWith('/api/admin/')
-  const needsPatch =
-    /supabase\.auth\.getUser\s*\(\s*\)/.test(text) ||
-    (/getApiUser\s*\(/.test(text) && !/getApiUser/.test(text.split("from '@/lib/supabase/server'")[0] + "from '@/lib/supabase/server'"))
-  return { absPath, rel, openApiPath, methods, usesAuth, isAdmin, text, needsPatch: /supabase\.auth\.getUser\s*\(\s*\)/.test(text) }
+  return { absPath, rel, openApiPath, methods, usesAuth, text }
 }
 
 function walkApiRoutes(dir, acc = []) {
@@ -132,36 +126,8 @@ function patchMobileAuth(routes) {
   return patched
 }
 
-function scanFlaskJsonRoutes() {
-  const routes = [
-    {
-      openApiPath: '/api/health',
-      methods: ['GET', 'OPTIONS'],
-      isAdmin: false,
-      usesAuth: false,
-      source: 'flask:factory.py',
-    },
-    {
-      openApiPath: '/api/live/pulse',
-      methods: ['GET'],
-      isAdmin: true,
-      usesAuth: true,
-      source: 'flask:routes/live.py',
-    },
-    {
-      openApiPath: '/api/live/vouchers',
-      methods: ['GET'],
-      isAdmin: true,
-      usesAuth: true,
-      source: 'flask:routes/live.py',
-    },
-  ]
-  return routes
-}
-
 function tagForPath(p) {
   if (p.startsWith('/api/auth')) return 'Auth'
-  if (p.startsWith('/api/admin')) return 'Admin'
   if (p.startsWith('/api/me')) return 'Me'
   if (p.startsWith('/api/devices')) return 'Devices'
   if (p.startsWith('/api/profile')) return 'Profile'
@@ -171,22 +137,16 @@ function tagForPath(p) {
   if (p.startsWith('/api/reviews')) return 'Reviews'
   if (p.startsWith('/api/wishlist')) return 'Wishlist'
   if (p.startsWith('/api/feed')) return 'Feed'
-  if (p.startsWith('/api/ads')) return 'Ads'
-  if (p.startsWith('/api/version')) return 'Meta'
-  if (p.startsWith('/api/live') || p === '/api/health') return 'Flask'
   return 'API'
 }
 
 function securityForRoute(pathKey, method, meta) {
-  if (meta.source?.startsWith('flask') && meta.isAdmin) return FLASK_SESSION
   if (pathKey.startsWith('/api/auth/login') || pathKey.startsWith('/api/auth/signup') || pathKey.startsWith('/api/auth/refresh')) {
     return method === 'OPTIONS' ? PUBLIC : PUBLIC
   }
-  if (pathKey === '/api/health') return PUBLIC
   if (pathKey === '/api/openapi.json') return PUBLIC
-  if (meta.isAdmin) return BEARER
   if (meta.usesAuth && method !== 'GET') return BEARER
-  if (meta.usesAuth && method === 'GET' && (pathKey.includes('/profile') || pathKey.includes('/wishlist') || pathKey.startsWith('/api/me') || pathKey.startsWith('/api/admin'))) {
+  if (meta.usesAuth && method === 'GET' && (pathKey.includes('/profile') || pathKey.includes('/wishlist') || pathKey.startsWith('/api/me'))) {
     return BEARER
   }
   if (pathKey.startsWith('/api/coupons/') && method !== 'OPTIONS') return BEARER
@@ -225,7 +185,6 @@ function buildOperation(pathKey, method, meta) {
       '401': { description: 'Unauthorized', content: { 'application/json': { schema: ERR_SCHEMA } } },
     },
   }
-  if (meta.isAdmin) op['x-admin-only'] = true
   if (parameters.length) op.parameters = parameters
   if (enrichment.requestBody) op.requestBody = enrichment.requestBody
   if (method === 'POST' && pathKey.startsWith('/api/auth/')) {
@@ -237,13 +196,13 @@ function buildOperation(pathKey, method, meta) {
   return { [method.toLowerCase()]: op }
 }
 
-function buildOpenApiDocument(nextRoutes, flaskRoutes) {
+function buildOpenApiDocument(nextRoutes) {
   const paths = {}
 
   for (const r of nextRoutes) {
     if (r.openApiPath === '/api/openapi.json') {
       paths[r.openApiPath] = {
-        ...buildOperation(r.openApiPath, 'GET', { usesAuth: false, isAdmin: false }),
+        ...buildOperation(r.openApiPath, 'GET', { usesAuth: false }),
       }
       continue
     }
@@ -253,22 +212,6 @@ function buildOpenApiDocument(nextRoutes, flaskRoutes) {
         paths[r.openApiPath],
         buildOperation(r.openApiPath, method, {
           usesAuth: r.usesAuth,
-          isAdmin: r.isAdmin,
-          source: `next:${r.rel}`,
-        })
-      )
-    }
-  }
-
-  for (const r of flaskRoutes) {
-    for (const method of r.methods) {
-      if (!paths[r.openApiPath]) paths[r.openApiPath] = {}
-      Object.assign(
-        paths[r.openApiPath],
-        buildOperation(r.openApiPath, method, {
-          usesAuth: r.usesAuth,
-          isAdmin: r.isAdmin,
-          source: r.source,
         })
       )
     }
@@ -280,13 +223,11 @@ function buildOpenApiDocument(nextRoutes, flaskRoutes) {
       title: 'ESR Mobile & REST API',
       version: '1.0.0',
       description:
-        'Auto-generated from `npm run mobile:api`. Covers esr-web-frontend `/api/*` and Flask JSON routes. MY-esr duplicate folder is excluded. Authenticate with Bearer JWT from Supabase or `POST /api/auth/login`.',
+        'Auto-generated from `npm run mobile:api`. Covers ESR web `/api/*` routes. Authenticate with Bearer JWT from Supabase or `POST /api/auth/login`.',
     },
     servers: [
       { url: 'https://esr-web-frontend.vercel.app', description: 'Production (Next.js)' },
       { url: 'http://localhost:3000', description: 'Local Next.js' },
-      { url: 'https://esr-flask-admin.vercel.app', description: 'Flask JSON (if deployed)' },
-      { url: 'http://localhost:5000', description: 'Local Flask admin' },
     ],
     tags: [
       { name: 'Auth', description: 'Login, signup, token refresh' },
@@ -299,10 +240,6 @@ function buildOpenApiDocument(nextRoutes, flaskRoutes) {
       { name: 'Reviews' },
       { name: 'Wishlist' },
       { name: 'Feed' },
-      { name: 'Ads' },
-      { name: 'Admin', description: 'Admin or owner role required' },
-      { name: 'Meta' },
-      { name: 'Flask', description: 'esr-flask-admin JSON endpoints' },
       { name: 'API' },
     ],
     components: {
@@ -312,12 +249,6 @@ function buildOpenApiDocument(nextRoutes, flaskRoutes) {
           scheme: 'bearer',
           bearerFormat: 'JWT',
           description: 'Supabase access_token',
-        },
-        flaskSession: {
-          type: 'apiKey',
-          in: 'cookie',
-          name: 'session',
-          description: 'Flask admin session after HTML login',
         },
       },
       schemas: {
@@ -329,7 +260,7 @@ function buildOpenApiDocument(nextRoutes, flaskRoutes) {
   }
 }
 
-function writeOutputs(doc, nextRoutes, flaskRoutes) {
+function writeOutputs(doc, nextRoutes) {
   fs.mkdirSync(OPENAPI_DIR, { recursive: true })
   const jsonPath = path.join(OPENAPI_DIR, 'openapi.json')
   const yamlPath = path.join(OPENAPI_DIR, 'openapi.yaml')
@@ -357,21 +288,11 @@ function writeOutputs(doc, nextRoutes, flaskRoutes) {
           r.methods.map((m) => ({
             method: m,
             path: r.openApiPath,
-            admin: r.isAdmin,
             auth: r.usesAuth,
             source: 'next',
             file: r.rel.replace(/\\/g, '/'),
           }))
         ),
-      ...flaskRoutes.flatMap((r) =>
-        r.methods.map((m) => ({
-          method: m,
-          path: r.openApiPath,
-          admin: r.isAdmin,
-          auth: r.usesAuth,
-          source: 'flask',
-        }))
-      ),
     ],
   }
   const manifestContent = JSON.stringify(manifest, null, 2) + '\n'
@@ -409,10 +330,7 @@ async function main() {
     execSync('node scripts/dedupe-api-imports.mjs', { cwd: ROOT, stdio: 'inherit' })
   }
 
-  const flaskRoutes = scanFlaskJsonRoutes()
-  log('scan', `${flaskRoutes.length} Flask JSON route groups`)
-
-  const doc = buildOpenApiDocument(nextRoutes, flaskRoutes)
+  const doc = buildOpenApiDocument(nextRoutes)
   const pathCount = Object.keys(doc.paths).length
   const opCount = Object.values(doc.paths).reduce(
     (n, p) => n + Object.keys(p).length,
@@ -420,7 +338,7 @@ async function main() {
   )
   log('openapi', `${pathCount} paths, ${opCount} operations`)
 
-  writeOutputs(doc, nextRoutes, flaskRoutes)
+  writeOutputs(doc, nextRoutes)
 
   log('done', 'Swagger UI → /api-docs  |  OpenAPI → /api/openapi.json')
   log('done', 'Run: npm run mobile:api  (or --check in CI)')

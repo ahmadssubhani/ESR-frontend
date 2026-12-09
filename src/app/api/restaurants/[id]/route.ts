@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient, createAdminClient , getApiUser } from '@/lib/supabase/server'
+import { createClient, createAdminClient, getApiUser } from '@/lib/supabase/server'
 
 export async function GET(_: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -22,10 +22,10 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
 
   const { data: profile } = await supabase.from('profiles').select('role, restaurant_id, status').eq('id', user.id).single()
   const adminClient = await createAdminClient()
-  if (!profile || !['admin', 'restaurant'].includes(profile.role) || profile.status === 'suspended') {
+  if (!profile || !['owner', 'restaurant'].includes(profile.role) || !profile.restaurant_id || profile.status === 'suspended') {
     return NextResponse.json({ error: 'Workspace access required.' }, { status: 403 })
   }
-  if (profile.role === 'restaurant' && profile.restaurant_id !== id) {
+  if (profile.restaurant_id !== id) {
     return NextResponse.json({ error: 'You can only manage your own restaurant.' }, { status: 403 })
   }
   const body: unknown = await request.json().catch(() => null)
@@ -66,18 +66,4 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
 
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
   return NextResponse.json(data)
-}
-
-export async function DELETE(_: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params
-  const supabase = await createClient()
-  const { data: { user } } = await getApiUser(supabase)
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
-  if (profile?.role !== 'admin') return NextResponse.json({ error: 'Administrator access required.' }, { status: 403 })
-
-  const adminClient = await createAdminClient()
-  const { error } = await adminClient.from('restaurants').delete().eq('id', id)
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 })
-  return NextResponse.json({ message: 'Deleted' })
 }

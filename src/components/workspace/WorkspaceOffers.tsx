@@ -64,15 +64,13 @@ export default function WorkspaceOffers({
   offers: initialOffers,
   restaurants,
   restaurantId,
-  previewMode = false,
 }: {
   offers: OfferRecord[]
   restaurants: RestaurantOption[]
   restaurantId?: string
-  previewMode?: boolean
 }) {
   const router = useRouter()
-  const [offers, setOffers] = useState<OfferRecord[]>(initialOffers)
+  const offers = initialOffers
   const [dialogOpen, setDialogOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -99,8 +97,7 @@ export default function WorkspaceOffers({
       {
         label: offer.status === 'paused' ? 'Resume' : 'Pause',
         ariaLabel: `${offer.status === 'paused' ? 'Resume' : 'Pause'} ${offer.name}`,
-        actionId: previewMode ? 'toggle-preview' : undefined,
-        endpoint: previewMode ? undefined : `/api/workspace/offers/${offer.id}`,
+        endpoint: `/api/workspace/offers/${offer.id}`,
         method: 'PATCH' as const,
         body: { status: offer.status === 'paused' ? 'active' : 'paused' },
       },
@@ -133,53 +130,10 @@ export default function WorkspaceOffers({
     setDialogOpen(true)
   }
 
-  function togglePreviewOffer(row: WorkspaceRow) {
-    setOffers((current) =>
-      current.map((item) =>
-        item.id === row.id ? { ...item, status: item.status === 'paused' ? 'active' : 'paused' } : item
-      )
-    )
-    setStatusMessage('Offer status updated.')
-  }
-
   async function submit(event: React.FormEvent) {
     event.preventDefault()
     setSaving(true)
     setError('')
-
-    if (previewMode) {
-      const targetRestId = restaurantId || form.restaurant_id
-      const restName = restaurants.find((r) => r.id === targetRestId)?.name || 'Restaurant'
-      const validFromIso = form.valid_from ? new Date(form.valid_from).toISOString() : new Date().toISOString()
-      const validTillIso = form.valid_till ? new Date(form.valid_till).toISOString() : new Date().toISOString()
-      if (new Date(validFromIso) >= new Date(validTillIso)) {
-        setError('Valid to must be after Valid from.')
-        setSaving(false)
-        return
-      }
-      const nextRecord: OfferRecord = {
-        id: editing?.id || `preview-offer-${Date.now()}`,
-        name: form.name.trim(),
-        restaurant_id: targetRestId,
-        restaurant_name: restName,
-        discount_percent: Number(form.discount_percent),
-        minimum_bill: form.minimum_bill ? Number(form.minimum_bill) : 0,
-        maximum_saving: form.maximum_saving ? Number(form.maximum_saving) : null,
-        valid_from: validFromIso,
-        valid_till: validTillIso,
-        description: form.description.trim() || null,
-        status: form.status,
-        approval_status: true,
-        expired: new Date(validTillIso).getTime() < Date.now(),
-      }
-      setOffers((current) =>
-        editing ? current.map((item) => (item.id === editing.id ? nextRecord : item)) : [nextRecord, ...current]
-      )
-      setStatusMessage(editing ? 'Offer updated.' : 'Offer created.')
-      setDialogOpen(false)
-      setSaving(false)
-      return
-    }
 
     try {
       const response = await fetch(editing ? `/api/workspace/offers/${editing.id}` : '/api/workspace/offers', {
@@ -229,7 +183,6 @@ export default function WorkspaceOffers({
         ]}
         onAction={(action, row) => {
           if (action.actionId === 'edit') openEdit(row)
-          if (action.actionId === 'toggle-preview') togglePreviewOffer(row)
         }}
       />
 

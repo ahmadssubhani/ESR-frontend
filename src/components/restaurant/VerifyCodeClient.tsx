@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { WorkspaceHeading } from '@/components/workspace/WorkspaceUI'
 
-export default function VerifyCodeClient({ previewMode = false }: { previewMode?: boolean }) {
+export default function VerifyCodeClient() {
   const [code, setCode] = useState('')
   const [bill, setBill] = useState('')
   const [loading, setLoading] = useState(false)
@@ -17,28 +17,6 @@ export default function VerifyCodeClient({ previewMode = false }: { previewMode?
 
     const normalized = code.trim().toUpperCase()
     const billValue = Number(bill)
-
-    if (previewMode) {
-      if (normalized === 'ESR-48392014' || normalized === 'ESR-48392011') {
-        setError('This voucher code has already been used.')
-        return
-      }
-      if (normalized === 'ESR-48392016') {
-        setError('This voucher code has expired.')
-        return
-      }
-      if (normalized !== 'ESR-READY123' && !/^ESR-\d{5,8}$/.test(normalized)) {
-        setError('Unknown voucher code.')
-        return
-      }
-      if (!Number.isFinite(billValue) || billValue < 1000) {
-        setError('The minimum bill is PKR 1,000.')
-        return
-      }
-      const saving = Math.min(billValue * 0.25, 2500)
-      setResult(`Verified (${normalized}). Diner saving: PKR ${saving.toLocaleString('en-PK')}.`)
-      return
-    }
 
     setLoading(true)
     try {

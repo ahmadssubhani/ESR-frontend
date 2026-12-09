@@ -7,7 +7,6 @@ import { usePathname } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { Bell, Heart, Menu, MessageSquare, Tag, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { getClientPreviewRole, PREVIEW_RESTAURANT, WORKSPACE_PREVIEW_EVENT } from '@/lib/workspace-preview'
 
 interface Props {
   profile: NavProfile | null
@@ -49,28 +48,8 @@ export default function UserNav({ profile }: Props) {
     async function syncProfile(userId: string | null) {
       const currentRequest = ++requestId
       if (!userId) {
-        const previewRole = getClientPreviewRole()
         if (active) {
-          if (previewRole === 'admin') {
-            setClientProfile({
-              full_name: 'ESR Admin',
-              image_url: null,
-              role: 'admin',
-              restaurant_id: null,
-              status: 'active',
-            })
-          } else if (previewRole === 'restaurant') {
-            setClientProfile({
-              full_name: PREVIEW_RESTAURANT.name,
-              image_url: null,
-              role: 'restaurant',
-              restaurant_id: PREVIEW_RESTAURANT.id,
-              restaurant_name: PREVIEW_RESTAURANT.name,
-              status: 'active',
-            })
-          } else {
-            setClientProfile(null)
-          }
+          setClientProfile(null)
           setProfileLoading(false)
           setProfileLoadError(false)
         }
@@ -132,17 +111,9 @@ export default function UserNav({ profile }: Props) {
       void syncProfile(data.session?.user.id || null)
     })
 
-    const onPreviewChange = () => {
-      void supabase.auth.getSession().then(({ data }) => {
-        if (active && !data.session) void syncProfile(null)
-      })
-    }
-    window.addEventListener(WORKSPACE_PREVIEW_EVENT, onPreviewChange)
-
     return () => {
       active = false
       subscription.unsubscribe()
-      window.removeEventListener(WORKSPACE_PREVIEW_EVENT, onPreviewChange)
     }
   }, [])
 
@@ -167,6 +138,8 @@ export default function UserNav({ profile }: Props) {
   const isDiscover = pathname === '/user/offers'
   const isFeed = pathname.startsWith('/user/foodies-feed')
   const isFavourites = pathname.startsWith('/user/favourites')
+  const isLoginPage = pathname.startsWith('/auth/login')
+  const isSignupPage = pathname.startsWith('/auth/signup')
 
   return (
     <>
@@ -183,7 +156,7 @@ export default function UserNav({ profile }: Props) {
               </span>
             </Link>
 
-            <nav aria-label="Main navigation" className="hidden items-center gap-1 md:flex">
+            {isSignedIn && <nav aria-label="Main navigation" className="hidden items-center gap-1 md:flex">
               <Link
                 href="/user/offers"
                 aria-current={isDiscover ? 'page' : undefined}
@@ -211,7 +184,7 @@ export default function UserNav({ profile }: Props) {
               >
                 <Heart aria-hidden="true" size={16} /> Saved offers
               </Link>
-            </nav>
+            </nav>}
           </div>
 
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
@@ -297,25 +270,17 @@ export default function UserNav({ profile }: Props) {
               </Dialog.Portal>
             </Dialog.Root>}
 
-            <Link href="/business" className="esr-outline-button hidden min-h-11 items-center rounded-[10px] border border-[var(--border)] bg-white px-3.5 text-sm font-semibold text-[var(--plum)] md:inline-flex">
-              Business workspace
-            </Link>
-
             {accountLoading ? (
               <span role="status" aria-live="polite" aria-label="Loading account" className="inline-flex min-h-11 max-w-[25vw] items-center truncate rounded-full bg-[var(--surface-muted)] px-2 text-xs font-semibold text-[var(--plum)] sm:max-w-none sm:px-3 sm:text-sm">
                 Loading…
               </span>
             ) : isSignedIn ? (
-              navProfile?.role === 'admin' ? (
-                <Link href="/admin/dashboard" aria-label="ESR Admin workspace" className="inline-flex min-h-11 max-w-[30vw] items-center truncate rounded-[10px] bg-[var(--crimson)] px-3.5 text-sm font-bold text-white hover:bg-[var(--crimson-hover)] sm:max-w-64">
-                  ESR · Admin
-                </Link>
-              ) : navProfile?.role === 'restaurant' && navProfile?.status !== 'suspended' ? (
+              (navProfile?.role === 'restaurant' || navProfile?.role === 'owner') && navProfile?.status !== 'suspended' ? (
                 <Link href="/restaurant/overview" aria-label={`ESR restaurant workspace: ${navProfile.restaurant_name || 'Restaurant'}`} className="inline-flex min-h-11 max-w-[30vw] min-w-0 items-center truncate rounded-[10px] bg-[var(--crimson)] px-3.5 text-sm font-bold text-white hover:bg-[var(--crimson-hover)] sm:max-w-64">
                   ESR · {navProfile.restaurant_name || 'Restaurant'}
                 </Link>
-              ) : navProfile?.role === 'restaurant' ? (
-                <Link href="/business" aria-label="Restaurant workspace" className="inline-flex min-h-11 max-w-[30vw] min-w-0 items-center truncate rounded-[10px] bg-[var(--surface-muted)] px-3.5 text-sm font-bold text-[var(--plum)] sm:max-w-64">
+              ) : (navProfile?.role === 'restaurant' || navProfile?.role === 'owner') ? (
+                <Link href="/auth/login?role=restaurant&error=suspended" aria-label="Restaurant workspace" className="inline-flex min-h-11 max-w-[30vw] min-w-0 items-center truncate rounded-[10px] bg-[var(--surface-muted)] px-3.5 text-sm font-bold text-[var(--plum)] sm:max-w-64">
                   Suspended
                 </Link>
               ) : (
@@ -337,18 +302,22 @@ export default function UserNav({ profile }: Props) {
             ) : (
               <>
                 {profileLoadError && <span role="status" className="hidden text-sm font-semibold text-[var(--muted)] sm:inline">Account unavailable</span>}
-                <Link
-                  href="/auth/login"
-                  className="esr-outline-button hidden min-h-11 items-center rounded-full px-4 text-sm font-semibold md:inline-flex"
-                >
-                  Login
-                </Link>
-                <Link
-                  href="/auth/signup"
-                  className="esr-primary-button hidden min-h-11 items-center rounded-full px-4 text-sm font-semibold md:inline-flex"
-                >
-                  Sign up
-                </Link>
+                {!isLoginPage && (
+                  <Link
+                    href="/auth/login"
+                    className="esr-outline-button hidden min-h-11 items-center rounded-full px-4 text-sm font-semibold md:inline-flex"
+                  >
+                    Login
+                  </Link>
+                )}
+                {!isSignupPage && (
+                  <Link
+                    href="/auth/signup"
+                    className="esr-primary-button hidden min-h-11 items-center rounded-full px-4 text-sm font-semibold md:inline-flex"
+                  >
+                    Sign up
+                  </Link>
+                )}
               </>
             )}
 
@@ -371,68 +340,68 @@ export default function UserNav({ profile }: Props) {
             className="border-t border-[var(--border)] bg-[var(--background)] px-4 py-3 md:hidden"
           >
             <div className="mx-auto flex max-w-7xl flex-col gap-1">
-              <Link
-                href="/user/offers"
-                aria-current={isDiscover ? 'page' : undefined}
-                onClick={() => setMobileMenuOpen(false)}
-                className="flex min-h-11 items-center gap-3 rounded-xl px-3 font-semibold text-[var(--plum)] hover:bg-white"
-              >
-                <Tag aria-hidden="true" size={18} /> Discover
-              </Link>
-              <Link
-                href="/user/foodies-feed"
-                aria-current={isFeed ? 'page' : undefined}
-                onClick={() => setMobileMenuOpen(false)}
-                className="flex min-h-11 items-center gap-3 rounded-xl px-3 font-semibold text-[var(--plum)] hover:bg-white"
-              >
-                <MessageSquare aria-hidden="true" size={18} /> Foodie Feed
-              </Link>
-              <Link
-                href="/user/favourites"
-                aria-current={isFavourites ? 'page' : undefined}
-                onClick={() => setMobileMenuOpen(false)}
-                className="flex min-h-11 items-center gap-3 rounded-xl px-3 font-semibold text-[var(--plum)] hover:bg-white"
-              >
-                <Heart aria-hidden="true" size={18} /> Saved offers
-              </Link>
-              <Link href="/business" onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center justify-center rounded-[10px] border border-[var(--border)] bg-white px-3 font-semibold text-[var(--plum)]">
-                Business workspace
-              </Link>
-              {!isSignedIn && !accountLoading && (
+              {isSignedIn && (
                 <>
                   <Link
-                    href="/auth/login"
+                    href="/user/offers"
+                    aria-current={isDiscover ? 'page' : undefined}
                     onClick={() => setMobileMenuOpen(false)}
-                    className="flex min-h-11 items-center justify-center rounded-full border border-[var(--border)] bg-white px-3 font-semibold text-[var(--plum)] hover:bg-[var(--surface-soft)]"
+                    className="flex min-h-11 items-center gap-3 rounded-xl px-3 font-semibold text-[var(--plum)] hover:bg-white"
                   >
-                    Login
+                    <Tag aria-hidden="true" size={18} /> Discover
                   </Link>
                   <Link
-                    href="/auth/signup"
+                    href="/user/foodies-feed"
+                    aria-current={isFeed ? 'page' : undefined}
                     onClick={() => setMobileMenuOpen(false)}
-                    className="esr-primary-button flex min-h-11 items-center justify-center rounded-full px-3 font-semibold"
+                    className="flex min-h-11 items-center gap-3 rounded-xl px-3 font-semibold text-[var(--plum)] hover:bg-white"
                   >
-                    Sign up
+                    <MessageSquare aria-hidden="true" size={18} /> Foodie Feed
+                  </Link>
+                  <Link
+                    href="/user/favourites"
+                    aria-current={isFavourites ? 'page' : undefined}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex min-h-11 items-center gap-3 rounded-xl px-3 font-semibold text-[var(--plum)] hover:bg-white"
+                  >
+                    <Heart aria-hidden="true" size={18} /> Saved offers
                   </Link>
                 </>
               )}
-              {accountLoading && <p role="status" aria-live="polite" className="px-3 py-2 text-sm font-semibold text-[var(--muted)]">Loading account…</p>}
-              {!accountLoading && navProfile?.role === 'admin' && (
-                <Link href="/admin/dashboard" onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center justify-center rounded-[10px] bg-[var(--crimson)] px-3 font-bold text-white">
-                  ESR · Admin
-                </Link>
+              {!isSignedIn && !accountLoading && (
+                <>
+                  {!isLoginPage && (
+                    <Link
+                      href="/auth/login"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="flex min-h-11 items-center justify-center rounded-full border border-[var(--border)] bg-white px-3 font-semibold text-[var(--plum)] hover:bg-[var(--surface-soft)]"
+                    >
+                      Login
+                    </Link>
+                  )}
+                  {!isSignupPage && (
+                    <Link
+                      href="/auth/signup"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="esr-primary-button flex min-h-11 items-center justify-center rounded-full px-3 font-semibold"
+                    >
+                      Sign up
+                    </Link>
+                  )}
+                </>
               )}
-              {!accountLoading && navProfile?.role === 'restaurant' && navProfile?.status !== 'suspended' && (
+              {accountLoading && <p role="status" aria-live="polite" className="px-3 py-2 text-sm font-semibold text-[var(--muted)]">Loading account…</p>}
+              {!accountLoading && (navProfile?.role === 'restaurant' || navProfile?.role === 'owner') && navProfile?.status !== 'suspended' && (
                 <Link href="/restaurant/overview" onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center justify-center rounded-[10px] bg-[var(--crimson)] px-3 font-bold text-white">
                   ESR · {navProfile.restaurant_name || 'Restaurant'}
                 </Link>
               )}
-              {!accountLoading && navProfile?.role === 'restaurant' && navProfile?.status === 'suspended' && (
-                <Link href="/business" onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center justify-center rounded-[10px] bg-[var(--surface-muted)] px-3 font-bold text-[var(--plum)]">
+              {!accountLoading && (navProfile?.role === 'restaurant' || navProfile?.role === 'owner') && navProfile?.status === 'suspended' && (
+                <Link href="/auth/login?role=restaurant&error=suspended" onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center justify-center rounded-[10px] bg-[var(--surface-muted)] px-3 font-bold text-[var(--plum)]">
                   Account suspended
                 </Link>
               )}
-              {!accountLoading && navProfile && !['admin', 'restaurant'].includes(navProfile.role) && (
+              {!accountLoading && navProfile && !['restaurant', 'owner'].includes(navProfile.role) && (
                 <Link href="/user/profile" onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center gap-2 rounded-full bg-[var(--crimson)] px-3 font-bold text-white">
                   <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/20">{firstName.charAt(0).toUpperCase()}</span>
                   {firstName}

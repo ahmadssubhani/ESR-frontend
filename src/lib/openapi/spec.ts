@@ -1,8 +1,7 @@
-/* OpenAPI 3.0 — esr-web-frontend /api/* + Flask JSON APIs (MY-esr excluded). */
+/* OpenAPI 3.0 — ESR mobile and web APIs. */
 
 const err = { type: 'object', properties: { error: { type: 'string' } } }
 const json = { type: 'object', additionalProperties: true }
-const arr = { type: 'array', items: json }
 
 function op(
   summary: string,
@@ -10,7 +9,6 @@ function op(
     method: string
     tags: string[]
     security?: Record<string, string[]>[]
-    admin?: boolean
     parameters?: object[]
     requestBody?: object
     responses?: object
@@ -24,7 +22,6 @@ function op(
     [opts.method.toLowerCase()]: {
       summary,
       tags: opts.tags,
-      ...(opts.admin ? { 'x-admin-only': true } : {}),
       ...(opts.security !== undefined ? { security: opts.security } : {}),
       ...(opts.parameters ? { parameters: opts.parameters } : {}),
       ...(opts.requestBody ? { requestBody: opts.requestBody } : {}),
@@ -42,13 +39,11 @@ export const openApiDocument = {
     title: 'ESR Restaurant API',
     version: '1.0.0',
     description:
-      'JSON REST API for the ESR mobile and web clients. Authenticate with `Authorization: Bearer <access_token>` from Supabase or `/api/auth/login`. Flask admin live endpoints use cookie session unless proxied.',
+      'JSON REST API for the ESR mobile and web clients. Authenticate with `Authorization: Bearer <access_token>` from Supabase or `/api/auth/login`.',
   },
   servers: [
     { url: 'https://esr-web-frontend.vercel.app', description: 'Next.js production (Vercel team esr6)' },
     { url: 'http://localhost:3000', description: 'Next.js local' },
-    { url: 'https://esr-flask-admin.vercel.app', description: 'Flask admin JSON APIs (if deployed)' },
-    { url: 'http://localhost:5000', description: 'Flask admin local' },
   ],
   tags: [
     { name: 'Auth' },
@@ -61,10 +56,6 @@ export const openApiDocument = {
     { name: 'Reviews' },
     { name: 'Wishlist' },
     { name: 'Feed' },
-    { name: 'Ads' },
-    { name: 'Admin' },
-    { name: 'Meta' },
-    { name: 'Flask' },
   ],
   components: {
     securitySchemes: {
@@ -73,12 +64,6 @@ export const openApiDocument = {
         scheme: 'bearer',
         bearerFormat: 'JWT',
         description: 'Supabase access_token',
-      },
-      flaskSession: {
-        type: 'apiKey',
-        in: 'cookie',
-        name: 'session',
-        description: 'Flask admin session cookie after /login',
       },
     },
     schemas: {
@@ -297,13 +282,6 @@ export const openApiDocument = {
         security: bearer,
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
       }),
-      ...op('Delete restaurant', {
-        method: 'DELETE',
-        tags: ['Restaurants'],
-        security: bearer,
-        admin: true,
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
-      }),
     },
     '/api/offers': {
       ...op('List offers', {
@@ -503,95 +481,12 @@ export const openApiDocument = {
       ...op('Foodie stories feed', { method: 'GET', tags: ['Feed'], security: publicSec }),
       ...op('Post story', { method: 'POST', tags: ['Feed'], security: bearer }),
     },
-    '/api/ads': {
-      ...op('Active ads', { method: 'GET', tags: ['Ads'], security: publicSec }),
-      ...op('Create ad', { method: 'POST', tags: ['Ads'], security: bearer, admin: true }),
-    },
     '/api/tags/{restaurantId}': {
       ...op('Tags for restaurant', {
         method: 'GET',
         tags: ['Restaurants'],
         security: publicSec,
         parameters: [{ name: 'restaurantId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
-      }),
-    },
-    '/api/version': {
-      ...op('App version info', { method: 'GET', tags: ['Meta'], security: publicSec, responses: { '200': { description: 'Versions', content: { 'application/json': { schema: arr } } } } }),
-      ...op('Create version row', { method: 'POST', tags: ['Meta'], security: bearer, admin: true }),
-    },
-    '/api/admin/analytics': {
-      ...op('Admin analytics dashboard', { method: 'GET', tags: ['Admin'], security: bearer, admin: true, responses: { '403': { description: 'Forbidden', content: { 'application/json': { schema: err } } } } }),
-    },
-    '/api/admin/users': {
-      ...op('List users', { method: 'GET', tags: ['Admin'], security: bearer, admin: true }),
-      ...op('Update user role', {
-        method: 'PUT',
-        tags: ['Admin'],
-        security: bearer,
-        admin: true,
-        requestBody: {
-          content: {
-            'application/json': {
-              schema: {
-                type: 'object',
-                properties: {
-                  user_id: { type: 'string', format: 'uuid' },
-                  role: { type: 'string', enum: ['customer', 'owner', 'admin'] },
-                  restaurant_id: { type: 'string', format: 'uuid' },
-                },
-              },
-            },
-          },
-        },
-      }),
-    },
-    '/api/admin/discount-availed': {
-      ...op('Discount availed report', {
-        method: 'GET',
-        tags: ['Admin'],
-        security: bearer,
-        admin: true,
-        parameters: [
-          { name: 'start_date', in: 'query', schema: { type: 'string', format: 'date' } },
-          { name: 'end_date', in: 'query', schema: { type: 'string', format: 'date' } },
-        ],
-      }),
-    },
-    '/api/health': {
-      ...op('Flask admin health', {
-        method: 'GET',
-        tags: ['Flask'],
-        security: publicSec,
-        responses: {
-          '200': {
-            description: 'Online',
-            content: {
-              'application/json': {
-                schema: {
-                  type: 'object',
-                  properties: { status: { type: 'string' }, message: { type: 'string' } },
-                },
-              },
-            },
-          },
-        },
-      }),
-    },
-    '/api/live/pulse': {
-      ...op('Live admin stats', {
-        method: 'GET',
-        tags: ['Flask'],
-        security: [{ flaskSession: [] }],
-        admin: true,
-        responses: { '200': { description: 'Pulse payload', content: { 'application/json': { schema: json } } } },
-      }),
-    },
-    '/api/live/vouchers': {
-      ...op('Live claimed vouchers', {
-        method: 'GET',
-        tags: ['Flask'],
-        security: [{ flaskSession: [] }],
-        admin: true,
       }),
     },
   },

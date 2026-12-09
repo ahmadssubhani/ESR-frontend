@@ -128,20 +128,6 @@
 //   return { data, error }
 // }
 
-// /**
-//  * Fetch active promotional ads for hero banners.
-//  */
-// export async function getAdminAds() {
-//   const supabase = createClient()
-//   const { data, error } = await supabase
-//     .from('admin_ads')
-
-//     .select('*')
-//     .eq('is_active', true)
-
-//   return { data, error }
-// }
-
 import { createBrowserClient } from '@supabase/ssr'
 import type { Database } from '@/types/database'
 
@@ -269,19 +255,6 @@ export async function getCategories() {
     .from('categories')
     .select('*')
     .order('name', { ascending: true })
-
-  return { data, error }
-}
-
-/**
- * Fetch active promotional ads for hero banners.
- */
-export async function getAdminAds() {
-  const supabase = createClient()
-  const { data, error } = await supabase
-    .from('admin_ads')
-    .select('*')
-    .eq('is_active', true)
 
   return { data, error }
 }

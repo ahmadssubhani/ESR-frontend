@@ -1,7 +1,5 @@
-import RestaurantOverview, { type RestaurantPeriodStats } from '@/components/restaurant/RestaurantOverview'
-import type { ActivityPoint, RecentActivity } from '@/components/admin/AdminOverview'
+import RestaurantOverview, { type ActivityPoint, type RecentActivity, type RestaurantPeriodStats } from '@/components/restaurant/RestaurantOverview'
 import { getRestaurantWorkspaceContext } from '@/lib/workspace-auth'
-import { getPreviewClaims, PREVIEW_OFFERS, PREVIEW_RESTAURANT, PREVIEW_REVIEWS } from '@/lib/workspace-preview'
 
 type ClaimRow = {
   id: string
@@ -38,55 +36,40 @@ export default async function RestaurantOverviewPage() {
   const now = currentTimestamp()
   const since = new Date(now - 90 * 86400000).toISOString()
 
-  let restaurantName = PREVIEW_RESTAURANT.name
+  let restaurantName = 'Restaurant'
   let liveOffersCount = 0
   let menuItemsCount = 0
   let reviewTimestamps: string[] = []
   let claimEntries: { id: string; diner: string; status: string; used_at: string; saving_amount: number | null }[] = []
 
-  if (ctx.mode === 'preview') {
-    liveOffersCount = PREVIEW_OFFERS.filter((o) => o.restaurant_id === ctx.restaurantId && o.status === 'active').length
-    menuItemsCount = 0
-    reviewTimestamps = PREVIEW_REVIEWS.filter((r) => r.restaurant_id === ctx.restaurantId).map((r) => r.created_at)
-    claimEntries = getPreviewClaims(now)
-      .filter((c) => c.restaurant_id === ctx.restaurantId)
-      .map((c) => ({
-        id: c.id,
-        diner: c.diner,
-        status: c.rawStatus,
-        used_at: c.issued,
-        saving_amount: c.saving,
-      }))
-  } else {
-    const [{ data: restaurant }, { data: offerRows }, { count: menuCount }, { data: reviews }] = await Promise.all([
-      ctx.supabase.from('restaurants').select('name').eq('id', ctx.restaurantId).single(),
-      ctx.supabase.from('offers').select('id, status, approval_status').eq('restaurant_id', ctx.restaurantId),
-      ctx.supabase.from('menu_items').select('*', { count: 'exact', head: true }).eq('restaurant_id', ctx.restaurantId),
-      ctx.supabase.from('reviews').select('created_at').eq('restaurant_id', ctx.restaurantId).gte('created_at', since),
-    ])
-    restaurantName = restaurant?.name || 'Restaurant'
-    const offers = offerRows || []
-    liveOffersCount = offers.filter((o) => o.status === 'active' && o.approval_status).length
-    menuItemsCount = menuCount || 0
-    reviewTimestamps = (reviews || []).map((r) => r.created_at)
+  const [{ data: restaurant }, { data: offerRows }, { count: menuCount }, { data: reviews }] = await Promise.all([
+    ctx.supabase.from('restaurants').select('name').eq('id', ctx.restaurantId).single(),
+    ctx.supabase.from('offers').select('id, status, approval_status').eq('restaurant_id', ctx.restaurantId),
+    ctx.supabase.from('menu_items').select('*', { count: 'exact', head: true }).eq('restaurant_id', ctx.restaurantId),
+    ctx.supabase.from('reviews').select('created_at').eq('restaurant_id', ctx.restaurantId).gte('created_at', since),
+  ])
+  restaurantName = restaurant?.name || 'Restaurant'
+  const offers = offerRows || []
+  liveOffersCount = offers.filter((o) => o.status === 'active' && o.approval_status).length
+  menuItemsCount = menuCount || 0
+  reviewTimestamps = (reviews || []).map((r) => r.created_at)
 
-    const offerIds = offers.map((o) => o.id)
-    if (offerIds.length) {
-      const { data: claims } = await ctx.supabase
-        .from('user_coupons')
-        .select('id, status, used_at, saving_amount, profiles(full_name), offers(name)')
-        .in('offer_id', offerIds)
-        .gte('used_at', since)
-        .order('used_at', { ascending: false })
-        .limit(1000)
-      claimEntries = ((claims || []) as unknown as ClaimRow[]).map((row) => ({
-        id: row.id,
-        diner: row.profiles?.full_name || 'Diner',
-        status: row.status,
-        used_at: row.used_at,
-        saving_amount: row.saving_amount,
-      }))
-    }
+  const offerIds = offers.map((offer) => offer.id)
+  if (offerIds.length) {
+    const { data: claims } = await ctx.supabase
+      .from('user_coupons')
+      .select('id, status, used_at, saving_amount, profiles(full_name), offers(name)')
+      .in('offer_id', offerIds)
+      .gte('used_at', since)
+      .order('used_at', { ascending: false })
+      .limit(1000)
+    claimEntries = ((claims || []) as unknown as ClaimRow[]).map((row) => ({
+      id: row.id,
+      diner: row.profiles?.full_name || 'Diner',
+      status: row.status,
+      used_at: row.used_at,
+      saving_amount: row.saving_amount,
+    }))
   }
 
   const dates: ActivityPoint[] = []

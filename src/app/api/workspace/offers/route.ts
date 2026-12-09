@@ -6,7 +6,7 @@ async function getWorkspaceUser() {
   const { data: { user } } = await getApiUser(supabase)
   if (!user) return { response: NextResponse.json({ error: 'Sign in required.' }, { status: 401 }) }
   const { data: profile } = await supabase.from('profiles').select('role, restaurant_id, status').eq('id', user.id).single()
-  if (!profile || !['admin', 'restaurant'].includes(profile.role) || profile.status === 'suspended') {
+  if (!profile || !['owner', 'restaurant'].includes(profile.role) || !profile.restaurant_id || profile.status === 'suspended') {
     return { response: NextResponse.json({ error: 'Workspace access required.' }, { status: 403 }) }
   }
   return { supabase, user, profile }
@@ -18,11 +18,11 @@ export async function POST(request: NextRequest) {
   const body: unknown = await request.json().catch(() => null)
   if (!body || typeof body !== 'object') return NextResponse.json({ error: 'Invalid offer details.' }, { status: 400 })
   const data = body as Record<string, unknown>
-  const restaurantId = auth.profile.role === 'restaurant' ? auth.profile.restaurant_id : data.restaurant_id
+  const restaurantId = auth.profile.restaurant_id
   if (typeof restaurantId !== 'string' || typeof data.name !== 'string' || !data.name.trim()) {
-    return NextResponse.json({ error: 'Choose a restaurant and enter an offer name.' }, { status: 400 })
+    return NextResponse.json({ error: 'Enter an offer name.' }, { status: 400 })
   }
-  if (auth.profile.role === 'restaurant' && data.restaurant_id && data.restaurant_id !== auth.profile.restaurant_id) {
+  if (data.restaurant_id && data.restaurant_id !== auth.profile.restaurant_id) {
     return NextResponse.json({ error: 'You can only manage offers for your restaurant.' }, { status: 403 })
   }
   const admin = await createAdminClient()

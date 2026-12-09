@@ -15,9 +15,6 @@ export default function UserNavFallback() {
           <span className="mt-1 text-[0.625rem] font-bold tracking-[0.13em] text-[var(--muted)]">EAT SLEEP REPEAT</span>
         </Link>
         <div className="hidden items-center gap-3 md:flex">
-          <Link href="/business" className="esr-outline-button inline-flex min-h-11 items-center rounded-[10px] border border-[var(--border)] bg-white px-3.5 text-sm font-semibold text-[var(--plum)]">
-            Business workspace
-          </Link>
           <span role="status" aria-live="polite" className="inline-flex min-h-11 items-center rounded-full bg-[var(--surface-muted)] px-3 text-sm font-semibold text-[var(--plum)]">Loading…</span>
         </div>
         <button
@@ -33,9 +30,6 @@ export default function UserNavFallback() {
       </div>
       {mobileMenuOpen && (
         <nav id="header-loading-navigation" aria-label="Mobile navigation" className="border-t border-[var(--border)] bg-[var(--background)] px-4 py-3 md:hidden">
-          <Link href="/business" className="flex min-h-11 items-center justify-center rounded-xl border border-[var(--border)] px-3 font-semibold text-[var(--plum)]">
-            Business workspace
-          </Link>
           <p role="status" aria-live="polite" className="px-3 py-2 text-sm font-semibold text-[var(--muted)]">Loading account…</p>
         </nav>
       )}

@@ -1,7 +1,6 @@
 import WorkspaceReviews, { type WorkspaceReview } from '@/components/workspace/WorkspaceReviews'
 import { WorkspaceHeading } from '@/components/workspace/WorkspaceUI'
 import { getRestaurantWorkspaceContext } from '@/lib/workspace-auth'
-import { PREVIEW_REVIEWS } from '@/lib/workspace-preview'
 
 type ReviewData = {
   id: string
@@ -16,16 +15,6 @@ type ReviewData = {
 
 export default async function RestaurantReviewsPage() {
   const ctx = await getRestaurantWorkspaceContext()
-
-  if (ctx.mode === 'preview') {
-    const reviews = PREVIEW_REVIEWS.filter((r) => r.restaurant_id === ctx.restaurantId)
-    return (
-      <div>
-        <WorkspaceHeading eyebrow="LISTEN TO YOUR DINERS" title="Reviews & responses" />
-        <WorkspaceReviews reviews={reviews} previewMode />
-      </div>
-    )
-  }
 
   const { data } = await ctx.supabase
     .from('reviews')

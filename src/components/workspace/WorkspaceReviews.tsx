@@ -21,22 +21,16 @@ const SUGGESTED_REPLY =
 
 export default function WorkspaceReviews({
   reviews: initialReviews,
-  admin = false,
-  previewMode = false,
 }: {
   reviews: WorkspaceReview[]
-  admin?: boolean
-  previewMode?: boolean
 }) {
   const router = useRouter()
   const [reviews, setReviews] = useState<WorkspaceReview[]>(initialReviews)
   const [selected, setSelected] = useState<WorkspaceReview | null>(null)
-  const [moderationTarget, setModerationTarget] = useState<WorkspaceReview | null>(null)
   const [response, setResponse] = useState('')
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const [saving, setSaving] = useState(false)
-  const [moderating, setModerating] = useState(false)
 
   function openResponse(review: WorkspaceReview) {
     setSelected(review)
@@ -53,17 +47,6 @@ export default function WorkspaceReviews({
     }
     setSaving(true)
     setError('')
-
-    if (previewMode) {
-      const trimmed = response.trim()
-      setReviews((current) =>
-        current.map((item) => (item.id === selected.id ? { ...item, response: trimmed } : item))
-      )
-      setSelected(null)
-      setStatus('Your response has been published.')
-      setSaving(false)
-      return
-    }
 
     try {
       const result = await fetch('/api/workspace/review-responses', {
@@ -87,47 +70,6 @@ export default function WorkspaceReviews({
       setError('Could not publish your response. Check your connection and try again.')
     } finally {
       setSaving(false)
-    }
-  }
-
-  async function confirmToggleReview() {
-    if (!moderationTarget) return
-    const nextActive = !moderationTarget.active
-    setModerating(true)
-
-    if (previewMode) {
-      setReviews((current) =>
-        current.map((item) => (item.id === moderationTarget.id ? { ...item, active: nextActive } : item))
-      )
-      setStatus(nextActive ? 'Review is visible.' : 'Review is hidden.')
-      setModerationTarget(null)
-      setModerating(false)
-      return
-    }
-
-    try {
-      const result = await fetch(`/api/admin/reviews/${moderationTarget.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_active: nextActive }),
-      })
-      if (!result.ok) {
-        const data = await result.json().catch(() => null)
-        setStatus(data?.error || 'Could not update review visibility.')
-        setModerationTarget(null)
-        return
-      }
-      setReviews((current) =>
-        current.map((item) => (item.id === moderationTarget.id ? { ...item, active: nextActive } : item))
-      )
-      setStatus(nextActive ? 'Review is visible.' : 'Review is hidden.')
-      setModerationTarget(null)
-      router.refresh()
-    } catch {
-      setStatus('Could not update review visibility. Check your connection and try again.')
-      setModerationTarget(null)
-    } finally {
-      setModerating(false)
     }
   }
 
@@ -174,15 +116,6 @@ export default function WorkspaceReviews({
                 >
                   {review.response ? 'Edit response' : 'Respond to review'}
                 </button>
-                {admin && (
-                  <button
-                    type="button"
-                    onClick={() => setModerationTarget(review)}
-                    className="min-h-11 rounded-[10px] border border-[var(--border)] bg-white px-4 text-sm font-semibold text-[var(--focus)] hover:bg-[var(--surface-soft)]"
-                  >
-                    {review.active ? 'Hide review' : 'Restore review'}
-                  </button>
-                )}
               </div>
             </div>
           ))}
@@ -253,43 +186,6 @@ export default function WorkspaceReviews({
         </Dialog.Portal>
       </Dialog.Root>
 
-      <Dialog.Root open={Boolean(moderationTarget)} onOpenChange={(open) => { if (!open) setModerationTarget(null) }}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-50 bg-[var(--plum)]/55 backdrop-blur-sm" />
-          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-[24px] border border-[var(--border)] bg-white p-6 shadow-2xl">
-            <div className="flex items-start justify-between gap-4">
-              <Dialog.Title className="esr-serif text-2xl font-bold text-[var(--plum)]">
-                {moderationTarget?.active ? 'Hide review?' : 'Restore review?'}
-              </Dialog.Title>
-              <Dialog.Close asChild>
-                <button type="button" aria-label="Close" className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-[#FBE9E5] text-[var(--plum)]">
-                  <X aria-hidden="true" size={20} />
-                </button>
-              </Dialog.Close>
-            </div>
-            <Dialog.Description className="mt-3 text-base text-[var(--muted)]">
-              {moderationTarget?.active
-                ? `This will hide ${moderationTarget?.reviewer}'s review from public restaurant pages.`
-                : `This will restore ${moderationTarget?.reviewer}'s review on public restaurant pages.`}
-            </Dialog.Description>
-            <div className="mt-5 flex justify-end gap-3">
-              <Dialog.Close asChild>
-                <button type="button" className="min-h-11 rounded-[10px] border border-[var(--border)] bg-white px-4 text-sm font-semibold text-[var(--plum)]">
-                  Cancel
-                </button>
-              </Dialog.Close>
-              <button
-                type="button"
-                disabled={moderating}
-                onClick={() => void confirmToggleReview()}
-                className="min-h-11 rounded-[10px] bg-[var(--crimson)] px-5 text-sm font-bold text-white disabled:opacity-60"
-              >
-                {moderating ? 'Updating…' : moderationTarget?.active ? 'Hide review' : 'Restore review'}
-              </button>
-            </div>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
     </div>
   )
 }

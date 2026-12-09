@@ -7,7 +7,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const { data: { user } } = await getApiUser(supabase)
   if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 })
   const { data: profile } = await supabase.from('profiles').select('role, restaurant_id, status').eq('id', user.id).single()
-  if (!profile || !['admin', 'restaurant'].includes(profile.role) || profile.status === 'suspended') {
+  if (!profile || !['owner', 'restaurant'].includes(profile.role) || !profile.restaurant_id || profile.status === 'suspended') {
     return NextResponse.json({ error: 'Workspace access required.' }, { status: 403 })
   }
   const body: unknown = await request.json().catch(() => null)
@@ -16,8 +16,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const admin = await createAdminClient()
   const { data: current } = await admin.from('offers').select('id, restaurant_id').eq('id', id).maybeSingle()
   if (!current) return NextResponse.json({ error: 'Offer not found.' }, { status: 404 })
-  const restaurantId = profile.role === 'restaurant' ? profile.restaurant_id : data.restaurant_id
-  if (typeof restaurantId !== 'string' || (profile.role === 'restaurant' && current.restaurant_id !== profile.restaurant_id)) {
+  const restaurantId = profile.restaurant_id
+  if (current.restaurant_id !== profile.restaurant_id) {
     return NextResponse.json({ error: 'You can only manage offers for your restaurant.' }, { status: 403 })
   }
   const percent = Number(data.discount_percent)
@@ -53,7 +53,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   const { data: { user } } = await getApiUser(supabase)
   if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 })
   const { data: profile } = await supabase.from('profiles').select('role, restaurant_id, status').eq('id', user.id).single()
-  if (!profile || !['admin', 'restaurant'].includes(profile.role) || profile.status === 'suspended') {
+  if (!profile || !['owner', 'restaurant'].includes(profile.role) || !profile.restaurant_id || profile.status === 'suspended') {
     return NextResponse.json({ error: 'Workspace access required.' }, { status: 403 })
   }
   const body: unknown = await request.json().catch(() => null)
@@ -62,7 +62,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   const admin = await createAdminClient()
   const { data: offer } = await admin.from('offers').select('id, restaurant_id').eq('id', id).maybeSingle()
   if (!offer) return NextResponse.json({ error: 'Offer not found.' }, { status: 404 })
-  if (profile.role === 'restaurant' && offer.restaurant_id !== profile.restaurant_id) return NextResponse.json({ error: 'You can only manage your own offers.' }, { status: 403 })
+  if (offer.restaurant_id !== profile.restaurant_id) return NextResponse.json({ error: 'You can only manage your own offers.' }, { status: 403 })
   const { error } = await admin.from('offers').update({ status }).eq('id', id)
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
   return NextResponse.json({ message: 'Offer status updated.' })

@@ -5,21 +5,8 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { ArrowLeft, ChevronDown, ChevronUp } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { setClientPreviewRole } from '@/lib/workspace-preview'
 
-type Workspace = 'admin' | 'restaurant'
-
-const navigation = {
-  admin: [
-    { href: '/admin/dashboard', label: 'Overview' },
-    { href: '/admin/restaurants', label: 'Restaurants' },
-    { href: '/admin/offers', label: 'Offers' },
-    { href: '/admin/restaurant-users', label: 'Restaurant users' },
-    { href: '/admin/discounts', label: 'Discounts' },
-    { href: '/admin/reviews', label: 'Reviews' },
-    { href: '/admin/analytics', label: 'Analytics' },
-  ],
-  restaurant: [
+const navigation = [
     { href: '/restaurant/overview', label: 'Overview' },
     { href: '/restaurant/verify-code', label: 'Verify code' },
     { href: '/restaurant/my-restaurant', label: 'My restaurant' },
@@ -27,19 +14,16 @@ const navigation = {
     { href: '/restaurant/offers', label: 'My offers' },
     { href: '/restaurant/discounts', label: 'Discounts' },
     { href: '/restaurant/reviews', label: 'Reviews' },
-  ],
-}
+]
 
-export default function WorkspaceSidebar({ workspace }: { workspace: Workspace }) {
+export default function WorkspaceSidebar() {
   const pathname = usePathname()
   const router = useRouter()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [error, setError] = useState('')
-  const items = navigation[workspace]
-  const title = workspace === 'admin' ? 'ESR ADMIN' : 'RESTAURANT PORTAL'
+  const title = 'RESTAURANT PORTAL'
 
   async function signOut() {
-    setClientPreviewRole(null)
     const { error: signOutError } = await createClient().auth.signOut()
     if (signOutError) {
       setError('Sign out failed. Please try again.')
@@ -62,7 +46,7 @@ export default function WorkspaceSidebar({ workspace }: { workspace: Workspace }
         <button
           type="button"
           aria-expanded={mobileOpen}
-          aria-controls={`${workspace}-workspace-navigation`}
+          aria-controls="restaurant-workspace-navigation"
           onClick={() => setMobileOpen((open) => !open)}
           className="inline-flex min-h-11 items-center gap-2 rounded-[10px] border border-[var(--border)] bg-white px-3.5 text-sm font-semibold text-[var(--plum)] md:hidden"
         >
@@ -71,15 +55,15 @@ export default function WorkspaceSidebar({ workspace }: { workspace: Workspace }
         </button>
       </div>
       <aside
-        id={`${workspace}-workspace-navigation`}
+        id="restaurant-workspace-navigation"
         className={`${mobileOpen ? 'block' : 'hidden'} h-fit w-full rounded-[20px] bg-[#4A1F26] p-4 text-white md:block md:p-6`}
       >
         <p className="px-3 py-2 text-xs font-bold uppercase tracking-[0.16em] text-[#F2A8A0]">{title}</p>
-        <nav aria-label={`${workspace === 'admin' ? 'Admin' : 'Restaurant'} workspace`} className="mt-2 space-y-1">
-          {items.map(({ href, label }) => {
+        <nav aria-label="Restaurant workspace" className="mt-2 space-y-1">
+          {navigation.map(({ href, label }) => {
             const active =
               pathname === href ||
-              (href !== '/admin/dashboard' && href !== '/restaurant/overview' && pathname.startsWith(`${href}/`))
+              (href !== '/restaurant/overview' && pathname.startsWith(`${href}/`))
             return (
               <Link
                 key={href}

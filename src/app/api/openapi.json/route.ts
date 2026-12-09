@@ -199,41 +199,14 @@ function buildSpec(origin: string): Json {
     )
   }
 
-  // PUT /api/admin/users: change a user's role
-  if (P['/api/admin/users']?.put) {
-    P['/api/admin/users'].put.summary = 'Update user role'
-    P['/api/admin/users'].put.requestBody = jsonBody(
-      {
-        type: 'object',
-        required: ['user_id', 'role'],
-        properties: {
-          user_id: { type: 'string', format: 'uuid' },
-          role: { type: 'string', enum: ['customer', 'owner', 'admin'] },
-          restaurant_id: { type: 'string', format: 'uuid' },
-        },
-      },
-      { user_id: '00000000-0000-0000-0000-000000000000', role: 'owner' }
-    )
-  }
-
   // Other PUTs: editable JSON box (edit the example fields to match your tables)
   const genericPuts: Record<string, Json> = {
     '/api/restaurants/{id}': { name: 'New restaurant name' },
     '/api/offers/{id}': { title: 'New offer title' },
-    '/api/reviews/{id}': { rating: 5, comment: 'Updated review' },
   }
   for (const [path, example] of Object.entries(genericPuts)) {
     if (P[path]?.put) {
       P[path].put.requestBody = jsonBody({ type: 'object', additionalProperties: true }, example)
-    }
-  }
-
-  // Remove the Flask cookie auth box
-  if (spec.components?.securitySchemes) delete spec.components.securitySchemes.flaskSession
-  for (const p of Object.keys(P)) {
-    for (const m of Object.keys(P[p])) {
-      const op = P[p][m]
-      if (op?.security) op.security = op.security.filter((s: Json) => !('flaskSession' in s))
     }
   }
 

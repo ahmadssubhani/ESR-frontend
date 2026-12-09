@@ -1,7 +1,6 @@
 'use client'
 
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
 
 const exploreLinks = [
   { href: '/user/offers', label: 'Offers' },
@@ -13,24 +12,11 @@ const exploreLinks = [
 const companyLinks = [
   { href: '/services', label: 'B2B Services' },
   { href: '/charity', label: 'ESR Against Hunger' },
-  { href: '/admin/dashboard', label: 'For Owners' },
+  { href: '/auth/signup?role=restaurant', label: 'Restaurant owners' },
   { href: '/auth/login', label: 'Sign In' },
 ]
 
 export default function SiteFooter() {
-  const pathname = usePathname()
-  if (pathname === '/business') {
-    return (
-      <footer className="mt-auto border-t border-[var(--border)] bg-[var(--surface-muted)] px-4 py-6 text-center text-sm text-[var(--muted)]">
-        <p>Pakistani dining, better together</p>
-        <p className="mt-2">
-          Powered by <a className="underline underline-offset-2" href="https://www.geoapify.com" target="_blank" rel="noopener noreferrer">Geoapify</a>
-          {' · '}
-          <a className="underline underline-offset-2" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
-        </p>
-      </footer>
-    )
-  }
   return (
     <footer className="mt-auto border-t border-[var(--border)] bg-[var(--surface-muted)] pb-20 text-[var(--muted)] md:pb-0">
       <div className="max-w-6xl mx-auto px-4 py-12">

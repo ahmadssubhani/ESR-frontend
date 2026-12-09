@@ -62,7 +62,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const { data: profile } = await supabase.from('profiles').select('role, restaurant_id, status').eq('id', user.id).single()
-  if (!profile || !['admin', 'restaurant'].includes(profile.role) || profile.status === 'suspended') {
+  if (!profile || !['owner', 'restaurant'].includes(profile.role) || !profile.restaurant_id || profile.status === 'suspended') {
     return NextResponse.json({ error: 'Workspace access required.' }, { status: 403 })
   }
   const body: unknown = await request.json().catch(() => null)
@@ -70,7 +70,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const adminClient = await createAdminClient()
   const { data: existing } = await adminClient.from('offers').select('restaurant_id').eq('id', id).maybeSingle()
   if (!existing) return NextResponse.json({ error: 'Offer not found.' }, { status: 404 })
-  if (profile.role === 'restaurant' && existing.restaurant_id !== profile.restaurant_id) {
+  if (existing.restaurant_id !== profile.restaurant_id) {
     return NextResponse.json({ error: 'You can only manage your own offers.' }, { status: 403 })
   }
   const details = body as Record<string, unknown>
@@ -86,7 +86,6 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       maximum_saving: typeof details.maximum_saving === 'number' ? details.maximum_saving : undefined,
       valid_from: typeof details.valid_from === 'string' ? details.valid_from : undefined,
       valid_till: typeof details.valid_till === 'string' ? details.valid_till : undefined,
-      approval_status: profile.role === 'admin' && typeof details.approval_status === 'boolean' ? details.approval_status : undefined,
       status: details.status === 'paused' || details.status === 'active' ? details.status : undefined,
       is_redeemable: typeof details.is_redeemable === 'boolean' ? details.is_redeemable : undefined,
       updated_at: new Date().toISOString(),
@@ -106,13 +105,13 @@ export async function DELETE(_: NextRequest, { params }: { params: Promise<{ id:
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const { data: profile } = await supabase.from('profiles').select('role, restaurant_id, status').eq('id', user.id).single()
-  if (!profile || !['admin', 'restaurant'].includes(profile.role) || profile.status === 'suspended') {
+  if (!profile || !['owner', 'restaurant'].includes(profile.role) || !profile.restaurant_id || profile.status === 'suspended') {
     return NextResponse.json({ error: 'Workspace access required.' }, { status: 403 })
   }
   const adminClient = await createAdminClient()
   const { data: offer } = await adminClient.from('offers').select('restaurant_id').eq('id', id).maybeSingle()
   if (!offer) return NextResponse.json({ error: 'Offer not found.' }, { status: 404 })
-  if (profile.role !== 'admin' && offer.restaurant_id !== profile.restaurant_id) return NextResponse.json({ error: 'You can only manage your own offers.' }, { status: 403 })
+  if (offer.restaurant_id !== profile.restaurant_id) return NextResponse.json({ error: 'You can only manage your own offers.' }, { status: 403 })
   const { error } = await adminClient.from('offers').delete().eq('id', id)
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
   return NextResponse.json({ message: 'Deleted' })

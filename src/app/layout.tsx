@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from 'next'
 import { Suspense } from 'react'
-import { cookies } from 'next/headers'
 import { DM_Sans, Fraunces } from 'next/font/google'
 import './globals.css'
 import UserNav from '@/components/user/UserNav'
@@ -10,7 +9,6 @@ import { Toaster } from '@/components/ui/sonner'
 import RouteAccessibility from '@/components/RouteAccessibility'
 import { ensureUserProfile } from '@/lib/ensure-profile'
 import { createClient } from '@/lib/supabase/server'
-import { PREVIEW_RESTAURANT, WORKSPACE_PREVIEW_COOKIE } from '@/lib/workspace-preview'
 
 const dmSans = DM_Sans({
   variable: '--font-dm-sans',
@@ -75,27 +73,6 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           .eq('id', data.restaurant_id)
           .maybeSingle()
         profile = { ...profile, restaurant_name: restaurant?.name || null }
-      }
-    }
-  } else {
-    const cookieStore = await cookies()
-    const previewRole = cookieStore.get(WORKSPACE_PREVIEW_COOKIE)?.value
-    if (previewRole === 'admin') {
-      profile = {
-        full_name: 'ESR Admin',
-        image_url: null,
-        role: 'admin',
-        restaurant_id: null,
-        status: 'active',
-      }
-    } else if (previewRole === 'restaurant') {
-      profile = {
-        full_name: PREVIEW_RESTAURANT.name,
-        image_url: null,
-        role: 'restaurant',
-        restaurant_id: PREVIEW_RESTAURANT.id,
-        restaurant_name: PREVIEW_RESTAURANT.name,
-        status: 'active',
       }
     }
   }

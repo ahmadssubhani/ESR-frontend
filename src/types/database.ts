@@ -12,7 +12,7 @@ export type Database = {
           location: string | null
           image_url: string | null
           registration_code: string | null
-          role: 'customer' | 'diner' | 'owner' | 'restaurant' | 'admin'
+          role: 'customer' | 'diner' | 'owner' | 'restaurant'
           restaurant_id: string | null
           status: 'active' | 'suspended'
           created_at: string
@@ -444,38 +444,6 @@ export type Database = {
           },
         ]
       }
-      admin_ads: {
-        Row: {
-          id: string
-          title: string
-          category: 'S' | 'G' | 'D'
-          expiry: string | null
-          deeplink: string | null
-          image_url: string | null
-          is_active: boolean
-          created_at: string
-          updated_at: string
-        }
-        Insert: Omit<Database['public']['Tables']['admin_ads']['Row'], 'id' | 'created_at' | 'updated_at'> & {
-          id?: string
-          created_at?: string
-          updated_at?: string
-        }
-        Update: Partial<Database['public']['Tables']['admin_ads']['Row']>
-        Relationships: []
-      }
-      application_versions: {
-        Row: {
-          id: string
-          version: number
-          is_update_version: boolean
-          link_to_latest_version: string | null
-          created_at: string
-        }
-        Insert: Omit<Database['public']['Tables']['application_versions']['Row'], 'id' | 'created_at'>
-        Update: Partial<Database['public']['Tables']['application_versions']['Insert']>
-        Relationships: []
-      }
     }
     Views: {
       [_ in never]: never
@@ -507,8 +475,6 @@ export type Review = Database['public']['Tables']['reviews']['Row']
 export type ReviewImage = Database['public']['Tables']['review_images']['Row']
 export type ReviewComment = Database['public']['Tables']['review_comments']['Row']
 export type FeedStoryRow = Database['public']['Tables']['feed_stories']['Row']
-export type AdminAd = Database['public']['Tables']['admin_ads']['Row']
-export type ApplicationVersion = Database['public']['Tables']['application_versions']['Row']
 
 export type OfferWithRestaurant = Offer & {
   restaurants: Restaurant & { categories: Category | null }

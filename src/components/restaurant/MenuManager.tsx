@@ -21,11 +21,9 @@ const inputClass = 'h-12 w-full rounded-xl border border-[var(--input-border)] b
 export default function MenuManager({
   restaurantId,
   items: initialItems,
-  previewMode = false,
 }: {
   restaurantId: string
   items: MenuItem[]
-  previewMode?: boolean
 }) {
   const router = useRouter()
   const [items, setItems] = useState<MenuItem[]>(initialItems)
@@ -39,35 +37,6 @@ export default function MenuManager({
     event.preventDefault()
     setSaving(true)
     setError('')
-
-    if (previewMode) {
-      let photoUrl: string | null = null
-      if (photo) {
-        if (!['image/jpeg', 'image/png', 'image/webp'].includes(photo.type) || photo.size > 1024 * 1024) {
-          setError('Use a JPG, PNG or WebP image up to 1 MB.')
-          setSaving(false)
-          return
-        }
-        photoUrl = URL.createObjectURL(photo)
-      }
-      setItems((current) => [
-        {
-          id: `preview-dish-${Date.now()}`,
-          name: form.name.trim(),
-          description: form.description.trim() || null,
-          price: Number(form.price),
-          category: form.category.trim() || null,
-          photo_url: photoUrl,
-          available: form.available,
-        },
-        ...current,
-      ])
-      setOpen(false)
-      setForm({ name: '', description: '', price: '', category: '', available: true })
-      setPhoto(null)
-      setSaving(false)
-      return
-    }
 
     const supabase = createClient()
     let photoUrl: string | null = null
@@ -115,10 +84,6 @@ export default function MenuManager({
   }
 
   async function updateItem(item: MenuItem, changes: Partial<Omit<MenuItem, 'id'>>) {
-    if (previewMode) {
-      setItems((current) => current.map((row) => (row.id === item.id ? { ...row, ...changes } : row)))
-      return
-    }
     const { error: updateError } = await createClient().from('menu_items').update(changes).eq('id', item.id)
     if (updateError) {
       setError(updateError.message)

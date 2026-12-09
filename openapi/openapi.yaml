@@ -2,18 +2,14 @@ openapi: 3.0.3
 info:
   title: ESR Mobile & REST API
   version: 1.0.0
-  description: Auto-generated from `npm run mobile:api`. Covers esr-web-frontend
-    `/api/*` and Flask JSON routes. MY-esr duplicate folder is excluded.
-    Authenticate with Bearer JWT from Supabase or `POST /api/auth/login`.
+  description: Auto-generated from `npm run mobile:api`. Covers ESR web `/api/*`
+    routes. Authenticate with Bearer JWT from Supabase or `POST
+    /api/auth/login`.
 servers:
   - url: https://esr-web-frontend.vercel.app
     description: Production (Next.js)
   - url: http://localhost:3000
     description: Local Next.js
-  - url: https://esr-flask-admin.vercel.app
-    description: Flask JSON (if deployed)
-  - url: http://localhost:5000
-    description: Local Flask admin
 tags:
   - name: Auth
     description: Login, signup, token refresh
@@ -28,12 +24,6 @@ tags:
   - name: Reviews
   - name: Wishlist
   - name: Feed
-  - name: Ads
-  - name: Admin
-    description: Admin or owner role required
-  - name: Meta
-  - name: Flask
-    description: esr-flask-admin JSON endpoints
   - name: API
 components:
   securitySchemes:
@@ -42,11 +32,6 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: Supabase access_token
-    flaskSession:
-      type: apiKey
-      in: cookie
-      name: session
-      description: Flask admin session after HTML login
   schemas:
     Error: &a2
       type: object
@@ -57,130 +42,13 @@ components:
       type: object
       additionalProperties: true
 paths:
-  /api/admin/analytics:
-    get:
-      summary: Admin analytics KPIs
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Admin
-      security: &a3
-        - bearerAuth: []
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      x-admin-only: true
-  /api/admin/discount-availed:
-    get:
-      summary: GET admin discount-availed
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Admin
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      x-admin-only: true
-  /api/admin/users:
-    get:
-      summary: GET admin users
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Admin
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      x-admin-only: true
-    put:
-      summary: PUT admin users
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Admin
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      x-admin-only: true
-  /api/ads:
-    get:
-      summary: GET ads
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Ads
-      security: &a4 []
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-    post:
-      summary: POST ads
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Ads
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
   /api/auth/login:
     post:
       summary: Email/password login (mobile)
       description: Returns Supabase access_token and refresh_token for Bearer auth.
       tags:
         - Auth
-      security: *a4
+      security: &a3 []
       responses:
         "200":
           description: OK
@@ -207,6 +75,24 @@ paths:
                   format: email
                 password:
                   type: string
+    options:
+      summary: OPTIONS auth login
+      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
+        <access_token>` when security is required."
+      tags:
+        - Auth
+      security: *a3
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: *a1
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema: *a2
   /api/auth/logout:
     post:
       summary: POST auth logout
@@ -214,7 +100,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Auth
-      security: *a4
+      security: *a3
       responses:
         "200":
           description: OK
@@ -231,6 +117,24 @@ paths:
         content:
           application/json:
             schema: *a1
+    options:
+      summary: OPTIONS auth logout
+      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
+        <access_token>` when security is required."
+      tags:
+        - Auth
+      security: *a3
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: *a1
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema: *a2
   /api/auth/refresh:
     post:
       summary: Refresh access token
@@ -238,7 +142,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Auth
-      security: *a4
+      security: *a3
       responses:
         "200":
           description: OK
@@ -261,6 +165,24 @@ paths:
               properties:
                 refresh_token:
                   type: string
+    options:
+      summary: OPTIONS auth refresh
+      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
+        <access_token>` when security is required."
+      tags:
+        - Auth
+      security: *a3
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: *a1
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema: *a2
   /api/auth/signup:
     post:
       summary: Register new user
@@ -268,7 +190,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Auth
-      security: *a4
+      security: *a3
       responses:
         "200":
           description: OK
@@ -297,6 +219,24 @@ paths:
                   minLength: 8
                 full_name:
                   type: string
+    options:
+      summary: OPTIONS auth signup
+      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
+        <access_token>` when security is required."
+      tags:
+        - Auth
+      security: *a3
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: *a1
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema: *a2
   /api/coupons/apply:
     post:
       summary: Apply coupon code
@@ -304,7 +244,8 @@ paths:
         <access_token>` when security is required."
       tags:
         - Coupons
-      security: *a3
+      security: &a4
+        - bearerAuth: []
       responses:
         "200":
           description: OK
@@ -338,7 +279,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Coupons
-      security: *a3
+      security: *a4
       responses:
         "200":
           description: OK
@@ -369,7 +310,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Coupons
-      security: *a3
+      security: *a4
       responses:
         "200":
           description: OK
@@ -393,7 +334,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Coupons
-      security: *a3
+      security: *a4
       responses:
         "200":
           description: OK
@@ -418,7 +359,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Devices
-      security: *a3
+      security: *a4
       responses:
         "200":
           description: OK
@@ -444,6 +385,24 @@ paths:
                 platform:
                   type: string
                   example: ios
+    options:
+      summary: OPTIONS devices register
+      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
+        <access_token>` when security is required."
+      tags:
+        - Devices
+      security: *a4
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: *a1
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema: *a2
   /api/feed/stories:
     get:
       summary: GET feed stories
@@ -451,7 +410,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Feed
-      security: *a4
+      security: *a3
       responses:
         "200":
           description: OK
@@ -469,7 +428,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Feed
-      security: *a3
+      security: *a4
       responses:
         "200":
           description: OK
@@ -488,7 +447,25 @@ paths:
         <access_token>` when security is required."
       tags:
         - Me
-      security: *a3
+      security: *a4
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: *a1
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema: *a2
+    options:
+      summary: OPTIONS me reviews
+      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
+        <access_token>` when security is required."
+      tags:
+        - Me
+      security: *a4
       responses:
         "200":
           description: OK
@@ -507,7 +484,25 @@ paths:
         <access_token>` when security is required."
       tags:
         - Me
-      security: *a3
+      security: *a4
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: *a1
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema: *a2
+    options:
+      summary: OPTIONS me vouchers
+      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
+        <access_token>` when security is required."
+      tags:
+        - Me
+      security: *a4
       responses:
         "200":
           description: OK
@@ -526,7 +521,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Offers
-      security: *a4
+      security: *a3
       responses:
         "200":
           description: OK
@@ -545,7 +540,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Offers
-      security: *a4
+      security: *a3
       responses:
         "200":
           description: OK
@@ -570,7 +565,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Offers
-      security: *a4
+      security: *a3
       responses:
         "200":
           description: OK
@@ -589,7 +584,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Offers
-      security: *a4
+      security: *a3
       responses:
         "200":
           description: OK
@@ -622,7 +617,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Offers
-      security: *a3
+      security: *a4
       responses:
         "200":
           description: OK
@@ -641,7 +636,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Offers
-      security: *a4
+      security: *a3
       responses:
         "200":
           description: OK
@@ -665,7 +660,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Offers
-      security: *a3
+      security: *a4
       responses:
         "200":
           description: OK
@@ -689,7 +684,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Offers
-      security: *a3
+      security: *a4
       responses:
         "200":
           description: OK
@@ -714,7 +709,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - API
-      security: *a4
+      security: *a3
       responses:
         "200":
           description: OK
@@ -733,7 +728,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Profile
-      security: *a3
+      security: *a4
       responses:
         "200":
           description: OK
@@ -751,7 +746,26 @@ paths:
         <access_token>` when security is required."
       tags:
         - Profile
-      security: *a3
+      security: *a4
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: *a1
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema: *a2
+  /api/restaurant/verify-code:
+    post:
+      summary: POST restaurant verify-code
+      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
+        <access_token>` when security is required."
+      tags:
+        - API
+      security: *a4
       responses:
         "200":
           description: OK
@@ -770,7 +784,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Restaurants
-      security: *a4
+      security: *a3
       responses:
         "200":
           description: OK
@@ -789,7 +803,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Restaurants
-      security: *a4
+      security: *a3
       responses:
         "200":
           description: OK
@@ -824,7 +838,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Restaurants
-      security: *a4
+      security: *a3
       responses:
         "200":
           description: OK
@@ -843,7 +857,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Restaurants
-      security: *a4
+      security: *a3
       responses:
         "200":
           description: OK
@@ -855,8 +869,9 @@ paths:
           content:
             application/json:
               schema: *a2
-    post:
-      summary: POST restaurants
+  /api/restaurants/search:
+    get:
+      summary: GET restaurants search
       description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
         <access_token>` when security is required."
       tags:
@@ -880,7 +895,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Restaurants
-      security: *a4
+      security: *a3
       responses:
         "200":
           description: OK
@@ -899,7 +914,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Restaurants
-      security: *a4
+      security: *a3
       responses:
         "200":
           description: OK
@@ -923,31 +938,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Restaurants
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-    delete:
-      summary: DELETE restaurants {id}
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Restaurants
-      security: *a3
+      security: *a4
       responses:
         "200":
           description: OK
@@ -972,7 +963,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Reviews
-      security: *a4
+      security: *a3
       responses:
         "200":
           description: OK
@@ -997,7 +988,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Reviews
-      security: *a4
+      security: *a3
       responses:
         "200":
           description: OK
@@ -1016,7 +1007,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Reviews
-      security: *a4
+      security: *a3
       responses:
         "200":
           description: OK
@@ -1034,7 +1025,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Reviews
-      security: *a3
+      security: *a4
       responses:
         "200":
           description: OK
@@ -1053,7 +1044,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Reviews
-      security: *a4
+      security: *a3
       responses:
         "200":
           description: OK
@@ -1077,7 +1068,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Reviews
-      security: *a3
+      security: *a4
       responses:
         "200":
           description: OK
@@ -1102,7 +1093,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Reviews
-      security: *a3
+      security: *a4
       responses:
         "200":
           description: OK
@@ -1123,54 +1114,6 @@ paths:
   /api/reviews/{id}:
     get:
       summary: GET reviews {id}
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Reviews
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-    put:
-      summary: PUT reviews {id}
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Reviews
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-    delete:
-      summary: DELETE reviews {id}
       description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
         <access_token>` when security is required."
       tags:
@@ -1200,7 +1143,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - API
-      security: *a4
+      security: *a3
       responses:
         "200":
           description: OK
@@ -1218,43 +1161,6 @@ paths:
           required: true
           schema:
             type: string
-  /api/version:
-    get:
-      summary: GET version
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Meta
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-    post:
-      summary: POST version
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Meta
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
   /api/wishlist:
     get:
       summary: GET wishlist
@@ -1262,7 +1168,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Wishlist
-      security: *a3
+      security: *a4
       responses:
         "200":
           description: OK
@@ -1280,7 +1186,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Wishlist
-      security: *a3
+      security: *a4
       responses:
         "200":
           description: OK
@@ -1299,7 +1205,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Wishlist
-      security: *a3
+      security: *a4
       responses:
         "200":
           description: OK
@@ -1317,13 +1223,13 @@ paths:
           required: true
           schema:
             type: string
-  /api/health:
-    get:
-      summary: Flask admin health check
+  /api/workspace/offers:
+    post:
+      summary: POST workspace offers
       description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
         <access_token>` when security is required."
       tags:
-        - Flask
+        - API
       security: *a4
       responses:
         "200":
@@ -1336,34 +1242,14 @@ paths:
           content:
             application/json:
               schema: *a2
-  /api/live/pulse:
-    get:
-      summary: Flask live dashboard pulse
-      description: Requires Flask admin session cookie.
-      tags:
-        - Flask
-      security: &a5
-        - flaskSession: []
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      x-admin-only: true
-  /api/live/vouchers:
-    get:
-      summary: Flask live voucher feed
+  /api/workspace/offers/{id}:
+    put:
+      summary: PUT workspace offers {id}
       description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
         <access_token>` when security is required."
       tags:
-        - Flask
-      security: *a5
+        - API
+      security: *a4
       responses:
         "200":
           description: OK
@@ -1375,4 +1261,52 @@ paths:
           content:
             application/json:
               schema: *a2
-      x-admin-only: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+    patch:
+      summary: PATCH workspace offers {id}
+      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
+        <access_token>` when security is required."
+      tags:
+        - API
+      security: *a4
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: *a1
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema: *a2
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+  /api/workspace/review-responses:
+    post:
+      summary: POST workspace review-responses
+      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
+        <access_token>` when security is required."
+      tags:
+        - API
+      security: *a4
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: *a1
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema: *a2

@@ -33,19 +33,19 @@ export async function POST(request: NextRequest) {
 
   const { data: profile } = await supabase.from('profiles').select('role, restaurant_id, status').eq('id', user.id).single()
   const body = await request.json()
-  if (!profile || !['admin', 'restaurant'].includes(profile.role) || profile.status === 'suspended') {
+  if (!profile || !['owner', 'restaurant'].includes(profile.role) || !profile.restaurant_id || profile.status === 'suspended') {
     return NextResponse.json({ error: 'Workspace access required.' }, { status: 403 })
   }
-  if (profile.role === 'restaurant' && body.restaurant_id !== profile.restaurant_id) {
+  if (body.restaurant_id && body.restaurant_id !== profile.restaurant_id) {
     return NextResponse.json({ error: 'You can only create offers for your restaurant.' }, { status: 403 })
   }
-  const isAdmin = profile?.role === 'admin'
   const adminClient = await createAdminClient()
   const { data, error } = await adminClient
     .from('offers')
     .insert({
       ...body,
-      approval_status: isAdmin ? Boolean(body.approval_status ?? true) : false,
+      restaurant_id: profile.restaurant_id,
+      approval_status: true,
       status: body.status === 'paused' ? 'paused' : 'active',
     })
     .select()

@@ -24,7 +24,7 @@ create table if not exists profiles (
   location text,
   image_url text,
   registration_code text,
-  role text not null default 'customer' check (role in ('customer', 'owner', 'admin')),
+  role text not null default 'customer' check (role in ('customer', 'diner', 'owner', 'restaurant')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -978,15 +978,6 @@ insert into application_versions (version, is_update_version, link_to_latest_ver
 select 1.0, true, null
 where not exists (select 1 from application_versions);
 
--- =============================================
--- POST-SETUP (run AFTER first signup)
--- =============================================
--- Make your account admin (replace the email):
---
---   update profiles
---   set role = 'admin'
---   where email = 'you@example.com';
---
 -- Optional: backfill any auth users missing a profile row:
 --
 --   insert into profiles (id, email, full_name, image_url)
@@ -1006,3 +997,28 @@ where not exists (select 1 from application_versions);
 --   left join profiles p on p.id = u.id
 --   where p.id is null
 --   on conflict (id) do nothing;
+
+do $$
+declare
+  policy_row record;
+begin
+  for policy_row in
+    select schemaname, tablename, policyname
+    from pg_policies
+    where schemaname in ('public', 'storage')
+      and (
+        coalesce(qual, '') ilike '%is_admin%'
+        or coalesce(with_check, '') ilike '%is_admin%'
+      )
+  loop
+    execute format('drop policy if exists %I on %I.%I', policy_row.policyname, policy_row.schemaname, policy_row.tablename);
+  end loop;
+end $$;
+
+update public.profiles set role = 'customer' where role = 'admin';
+alter table public.profiles drop constraint if exists profiles_role_check;
+alter table public.profiles add constraint profiles_role_check
+  check (role in ('customer', 'diner', 'owner', 'restaurant'));
+drop function if exists public.is_admin();
+drop table if exists public.admin_ads;
+drop table if exists public.application_versions;

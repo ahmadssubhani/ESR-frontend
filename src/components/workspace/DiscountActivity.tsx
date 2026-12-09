@@ -32,15 +32,10 @@ function formatIssued(value: string) {
 
 export default function DiscountActivity({
   records,
-  admin,
-  restaurants = [],
 }: {
   records: DiscountRecord[]
-  admin: boolean
-  restaurants?: { id: string; name: string }[]
 }) {
   const [statusFilter, setStatusFilter] = useState('all')
-  const [restaurantFilter, setRestaurantFilter] = useState('all')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
 
@@ -50,12 +45,11 @@ export default function DiscountActivity({
         const issuedDay = new Date(row.issued).toLocaleDateString('en-CA', { timeZone: 'Asia/Karachi' })
         return (
           (statusFilter === 'all' || row.status.toLowerCase().includes(statusFilter)) &&
-          (restaurantFilter === 'all' || row.restaurant === restaurants.find((item) => item.id === restaurantFilter)?.name) &&
           (!from || issuedDay >= from) &&
           (!to || issuedDay <= to)
         )
       }),
-    [records, statusFilter, restaurantFilter, restaurants, from, to]
+    [records, statusFilter, from, to]
   )
 
   const rows: WorkspaceRow[] = filtered.map((row) => ({
@@ -69,14 +63,8 @@ export default function DiscountActivity({
   }))
 
   function exportCsv() {
-    const header = admin
-      ? ['Diner', 'Code', 'Restaurant', 'Status', 'Bill (PKR)', 'Saving (PKR)', 'Issued (PKT)']
-      : ['Diner', 'Code', 'Status', 'Bill (PKR)', 'Saving (PKR)', 'Issued (PKT)']
-    const body = filtered.map((row) =>
-      admin
-        ? [row.diner, row.code, row.restaurant, row.status, row.bill ?? '', row.saving ?? '', formatIssued(row.issued)]
-        : [row.diner, row.code, row.status, row.bill ?? '', row.saving ?? '', formatIssued(row.issued)]
-    )
+    const header = ['Diner', 'Code', 'Status', 'Bill (PKR)', 'Saving (PKR)', 'Issued (PKT)']
+    const body = filtered.map((row) => [row.diner, row.code, row.status, row.bill ?? '', row.saving ?? '', formatIssued(row.issued)])
     const csv = [header, ...body]
       .map((line) => line.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(','))
       .join('\r\n')
@@ -104,22 +92,6 @@ export default function DiscountActivity({
             <ChevronDown aria-hidden="true" size={18} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[var(--plum)]" />
           </span>
         </label>
-        {admin && (
-          <label className="grid gap-1.5 text-sm font-semibold text-[var(--plum)]">
-            Restaurant
-            <span className="relative">
-              <select value={restaurantFilter} onChange={(event) => setRestaurantFilter(event.target.value)} className="h-11 min-w-48 appearance-none rounded-xl border border-[var(--border)] bg-white px-3.5 pr-10 text-sm font-medium text-[var(--plum)]">
-                <option value="all">All restaurants</option>
-                {restaurants.map((restaurant) => (
-                  <option key={restaurant.id} value={restaurant.id}>
-                    {restaurant.name}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown aria-hidden="true" size={18} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[var(--plum)]" />
-            </span>
-          </label>
-        )}
         <label className="grid gap-1.5 text-sm font-semibold text-[var(--plum)]">
           From
           <input type="date" value={from} onChange={(event) => setFrom(event.target.value)} className="h-11 rounded-xl border border-[var(--border)] bg-white px-3.5 text-sm text-[var(--plum)]" />
@@ -141,7 +113,6 @@ export default function DiscountActivity({
         label="Discount activity"
         columns={[
           { key: 'diner_code', label: 'Diner / Code', minWidth: 190 },
-          ...(admin ? [{ key: 'restaurant', label: 'Restaurant', minWidth: 160 }] : []),
           { key: 'status', label: 'Status', minWidth: 155, nowrap: true },
           { key: 'bill', label: 'Bill', nowrap: true, mobileNoWrap: true },
           { key: 'saving', label: 'Saving', nowrap: true, mobileNoWrap: true },

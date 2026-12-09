@@ -1,6 +1,5 @@
 import DiscountActivity from '@/components/workspace/DiscountActivity'
 import { getRestaurantWorkspaceContext } from '@/lib/workspace-auth'
-import { getPreviewClaims } from '@/lib/workspace-preview'
 
 type ClaimRow = {
   id: string
@@ -14,28 +13,8 @@ type ClaimRow = {
   offers: { id: string; restaurants: { name: string } | null } | null
 }
 
-function currentTimestamp() {
-  return Date.now()
-}
-
 export default async function RestaurantDiscountsPage() {
   const ctx = await getRestaurantWorkspaceContext()
-
-  if (ctx.mode === 'preview') {
-    const records = getPreviewClaims(currentTimestamp())
-      .filter((c) => c.restaurant_id === ctx.restaurantId)
-      .map((c) => ({
-        id: c.id,
-        diner: c.diner,
-        code: c.code,
-        restaurant: c.restaurant,
-        status: c.status,
-        bill: c.bill,
-        saving: c.saving,
-        issued: c.issued,
-      }))
-    return <DiscountActivity records={records} admin={false} />
-  }
 
   const { data: offers } = await ctx.supabase.from('offers').select('id').eq('restaurant_id', ctx.restaurantId)
   const offerIds = (offers || []).map((offer) => offer.id)
@@ -57,5 +36,5 @@ export default async function RestaurantDiscountsPage() {
     saving: claim.saving_amount,
     issued: claim.used_at,
   }))
-  return <DiscountActivity records={records} admin={false} />
+  return <DiscountActivity records={records} />
 }

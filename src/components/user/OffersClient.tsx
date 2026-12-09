@@ -5,7 +5,7 @@ import Image from 'next/image'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { Heart, RefreshCw, UtensilsCrossed } from 'lucide-react'
 import { toggleSaveOffer, createClient } from '@/lib/supabase/client'
-import type { AdminAd, Offer } from '@/types/database'
+import type { Offer } from '@/types/database'
 import { distanceMeters } from '@/lib/geo'
 import {
   isDbOfferId,
@@ -98,7 +98,6 @@ interface SearchResponse {
 }
 
 interface Props {
-  ads?: AdminAd[]
   featured?: OfferWithRestaurant[]
   bumper?: OfferWithRestaurant[]
   initialOffers?: OfferWithRestaurant[]
@@ -179,7 +178,7 @@ function searchResultToOffer(
   }
 }
 
-export default function OffersClient({ ads = [], featured = [], bumper = [], initialOffers = [], demoMode = false }: Props) {
+export default function OffersClient({ featured = [], bumper = [], initialOffers = [], demoMode = false }: Props) {
   const searchParams = useSearchParams()
   const router = useRouter()
   const tabParam = searchParams.get('tab')
@@ -763,35 +762,6 @@ export default function OffersClient({ ads = [], featured = [], bumper = [], ini
           </div>
         </div>
       </section>
-
-      {ads.length > 0 && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {ads.map((ad) => {
-            const card = (
-              <div className="relative h-36 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]">
-                {ad.image_url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={ad.image_url} alt={ad.title} className="h-full w-full object-cover" />
-                ) : (
-                  <div className="flex h-full items-center justify-center px-4 text-center text-sm font-semibold text-[var(--plum)]">
-                    {ad.title}
-                  </div>
-                )}
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-3">
-                  <p className="text-sm font-bold text-white">{ad.title}</p>
-                </div>
-              </div>
-            )
-            return ad.deeplink ? (
-              <a key={ad.id} href={ad.deeplink} target="_blank" rel="noreferrer">
-                {card}
-              </a>
-            ) : (
-              <div key={ad.id}>{card}</div>
-            )
-          })}
-        </div>
-      )}
 
       {(nearbyFeatured.length > 0 || nearbyBumper.length > 0) && (
         <DealStripCarousel

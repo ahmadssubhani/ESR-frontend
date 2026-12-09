@@ -118,22 +118,5 @@
         }
       }
     }
-  },
-  "GET /api/admin/analytics": {
-    "summary": "Admin analytics KPIs",
-    "tag": "Admin"
-  },
-  "GET /api/live/pulse": {
-    "summary": "Flask live dashboard pulse",
-    "description": "Requires Flask admin session cookie.",
-    "tag": "Flask"
-  },
-  "GET /api/live/vouchers": {
-    "summary": "Flask live voucher feed",
-    "tag": "Flask"
-  },
-  "GET /api/health": {
-    "summary": "Flask admin health check",
-    "tag": "Flask"
   }
 }

@@ -4,7 +4,8 @@ import Link from 'next/link'
 import { useMemo, useState } from 'react'
 import { Check, ChevronDown, Clock, Percent, Star, Ticket, TicketCheck, Utensils } from 'lucide-react'
 import { InfoPanel } from '@/components/workspace/WorkspaceUI'
-import type { ActivityPoint, PeriodStats, RecentActivity } from '@/components/admin/AdminOverview'
+export type ActivityPoint = { date: string; claims: number; verified: number; savings: number }
+export type RecentActivity = { id: string; diner: string; restaurant: string; status: string; date: string; amount: string; daysAgo: number }
 
 const series = [
   { key: 'claims', label: 'Claims', legend: 'Discount claims' },
@@ -12,7 +13,14 @@ const series = [
   { key: 'savings', label: 'Savings', legend: 'Diner savings (PKR)' },
 ] as const
 
-export type RestaurantPeriodStats = Omit<PeriodStats, 'restaurants'> & { menuItems: number }
+export type RestaurantPeriodStats = {
+  claims: number
+  verified: number
+  savings: number
+  reviews: number
+  offers: number
+  menuItems: number
+}
 
 export default function RestaurantOverview({
   restaurantName,

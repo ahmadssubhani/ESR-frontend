@@ -1,4 +1,4 @@
-export type DemoRole = 'Diner' | 'Admin' | 'Restaurant'
+export type DemoRole = 'Diner' | 'Restaurant'
 
 const DEMO_ROLE_KEY = 'esr_demo_role'
 const DEMO_ROLE_EVENT = 'esr-demo-role-updated'
@@ -6,7 +6,7 @@ const DEMO_ROLE_EVENT = 'esr-demo-role-updated'
 export function getDemoRole() {
   if (typeof window === 'undefined') return null
   const role = localStorage.getItem(DEMO_ROLE_KEY)
-  return role === 'Diner' || role === 'Admin' || role === 'Restaurant' ? role : null
+  return role === 'Diner' || role === 'Restaurant' ? role : null
 }
 
 export function subscribeToDemoRole(onChange: () => void) {
