@@ -5,9 +5,10 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { AlertCircle, MailCheck } from 'lucide-react'
 import AuthPageShell from '@/components/auth/AuthPageShell'
-import { createClient } from '@/lib/supabase/client'
+import { clearBrowserCookie, RECOVERY_COOKIE } from '@/lib/auth/auth-cookies'
 import { toast } from 'sonner'
 import { ButtonLoader } from '@/components/ui/loader'
+import { PROFILE_GENDER_OPTIONS } from '@/lib/profile-gender'
 
 type AccountType = 'customer' | 'restaurant'
 
@@ -16,6 +17,8 @@ function SignupForm() {
   const accountType: AccountType = searchParams.get('role') === 'restaurant' ? 'restaurant' : 'customer'
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
+  const [phone, setPhone] = useState('')
+  const [gender, setGender] = useState('')
   const [password, setPassword] = useState('')
   const [restaurantName, setRestaurantName] = useState('')
   const [restaurantPhone, setRestaurantPhone] = useState('')
@@ -24,6 +27,8 @@ function SignupForm() {
   const [address, setAddress] = useState('')
   const [loading, setLoading] = useState(false)
   const [done, setDone] = useState(false)
+  const [successMessage, setSuccessMessage] = useState('')
+  const [requiresEmailConfirmation, setRequiresEmailConfirmation] = useState(false)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
 
@@ -41,48 +46,45 @@ function SignupForm() {
     setError('')
     setStatus('')
     try {
-      if (accountType === 'restaurant') {
-        const response = await fetch('/api/auth/signup', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            role: accountType,
-            full_name: fullName.trim(),
-            email: email.trim(),
-            password,
-            restaurant: {
-              name: restaurantName.trim(),
-              phone_number: restaurantPhone.trim(),
-              city: city.trim(),
-              area: area.trim(),
-              address: address.trim(),
-            },
-          }),
-        })
-        const result: { error?: string; message?: string } | null = await response.json().catch(() => null)
-        if (!response.ok) {
-          throw new Error(result?.error || result?.message || `Restaurant signup failed (${response.status}). Please try again.`)
-        }
-      } else {
-        const supabase = createClient()
-        const { data, error: signupError } = await supabase.auth.signUp({
+      clearBrowserCookie(RECOVERY_COOKIE)
+      const response = await fetch('/api/auth/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          role: accountType,
+          full_name: fullName.trim(),
           email: email.trim(),
+          phone: phone.trim(),
+          gender: gender || null,
           password,
-          options: {
-            data: { full_name: fullName.trim() },
-            emailRedirectTo: `${window.location.origin}/auth/callback?role=customer`,
-          },
-        })
-        if (signupError) throw signupError
-        if (!data.user) throw new Error('Account creation failed. Please try again.')
-        if (data.user.identities?.length === 0) {
-          throw new Error('This email is already registered. Sign in with the account type already linked to it.')
-        }
+          ...(accountType === 'restaurant'
+            ? {
+                restaurant: {
+                  name: restaurantName.trim(),
+                  phone_number: restaurantPhone.trim(),
+                  city: city.trim(),
+                  area: area.trim(),
+                  address: address.trim(),
+                },
+              }
+            : {}),
+        }),
+      })
+      const result: {
+        error?: string
+        message?: string
+        requires_email_confirmation?: boolean
+      } | null = await response.json().catch(() => null)
+      if (!response.ok) {
+        throw new Error(result?.error || `Account registration failed (${response.status}). Please try again.`)
       }
 
+      const confirmationRequired = result?.requires_email_confirmation ?? false
       setDone(true)
-      setStatus('Check your email to confirm your account.')
-      toast.success('Account created — check your email')
+      setRequiresEmailConfirmation(confirmationRequired)
+      setSuccessMessage(result?.message || 'Your account type is ready. Sign in to continue.')
+      setStatus(result?.message || 'Your account type is ready. Sign in to continue.')
+      toast.success(confirmationRequired ? 'Account created — check your email' : 'Account type registered')
     } catch (signupError) {
       const message = signupError instanceof Error ? signupError.message : 'Account creation failed. Please try again.'
       setError(message)
@@ -102,10 +104,20 @@ function SignupForm() {
       {done ? (
         <section aria-labelledby="signup-confirmation-title" className="esr-card rounded-3xl p-7 text-center sm:p-8">
           <MailCheck aria-hidden="true" className="mx-auto mb-4 text-[var(--crimson)]" size={40} />
-          <h2 id="signup-confirmation-title" className="text-2xl font-normal">Check your email</h2>
+          <h2 id="signup-confirmation-title" className="text-2xl font-normal">
+            {requiresEmailConfirmation ? 'Check your email' : 'You’re all set'}
+          </h2>
           <p className="mt-3 text-base leading-7 text-[var(--muted)]">
-            We sent a confirmation link to <strong className="text-[var(--plum)]">{email}</strong>. Use it to activate your {accountType === 'restaurant' ? 'restaurant owner' : 'customer'} account.
+            {successMessage}
+            {requiresEmailConfirmation && (
+              <> We sent a confirmation link to <strong className="text-[var(--plum)]">{email}</strong>.</>
+            )}
           </p>
+          {!requiresEmailConfirmation && (
+            <Link href={`/auth/login?role=${accountType}`} className="esr-primary-button mt-5 inline-flex min-h-11 items-center justify-center rounded-full px-5 text-sm font-semibold">
+              Sign in as {accountType === 'restaurant' ? 'restaurant owner' : 'customer'}
+            </Link>
+          )}
           <p role="status" aria-live="polite" className="sr-only">{status}</p>
         </section>
       ) : (
@@ -154,6 +166,19 @@ function SignupForm() {
             <div>
               <label htmlFor="signup-email" className="mb-2 block text-base font-semibold text-[var(--plum)]">Email address</label>
               <input id="signup-email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required aria-describedby={error ? 'signup-error' : undefined} className="esr-auth-input min-h-12 w-full rounded-xl px-4 text-base" />
+            </div>
+            <div>
+              <label htmlFor="signup-phone" className="mb-2 block text-base font-semibold text-[var(--plum)]">Mobile number</label>
+              <input id="signup-phone" type="tel" autoComplete="tel" value={phone} onChange={(event) => setPhone(event.target.value)} required aria-describedby={error ? 'signup-error' : undefined} placeholder="+92 300 1234567" className="esr-auth-input min-h-12 w-full rounded-xl px-4 text-base" />
+            </div>
+            <div>
+              <label htmlFor="signup-gender" className="mb-2 block text-base font-semibold text-[var(--plum)]">Gender <span className="font-normal text-[var(--muted)]">(optional)</span></label>
+              <select id="signup-gender" value={gender} onChange={(event) => setGender(event.target.value)} className="esr-auth-input min-h-12 w-full rounded-xl px-4 text-base">
+                <option value="">Not specified</option>
+                {PROFILE_GENDER_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
             </div>
             <div>
               <label htmlFor="signup-password" className="mb-2 block text-base font-semibold text-[var(--plum)]">Password</label>

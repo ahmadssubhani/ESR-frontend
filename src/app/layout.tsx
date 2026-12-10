@@ -32,6 +32,7 @@ export const viewport: Viewport = {
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   let profile: { full_name: string | null; image_url: string | null; role: string; restaurant_id: string | null; restaurant_name?: string | null; status?: string } | null = null
+  let hasCustomerMembership = false
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (user) {
@@ -77,15 +78,33 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
     }
   }
 
+  if (user && (profile?.role === 'customer' || profile?.role === 'diner')) {
+    const { data: customer, error: customerError } = await supabase
+      .from('customers')
+      .select('id')
+      .eq('id', user.id)
+      .maybeSingle()
+    if (customerError && customerError.code !== '42P01' && customerError.code !== 'PGRST205') {
+      throw customerError
+    }
+    hasCustomerMembership = customerError ? true : Boolean(customer)
+  }
+
+  const homeHref = hasCustomerMembership
+    ? '/user/offers'
+    : profile?.role === 'restaurant' || profile?.role === 'owner'
+      ? '/restaurant/overview'
+      : '/auth/login'
+
   return (
     <html lang="en" className={`${dmSans.variable} ${fraunces.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col" suppressHydrationWarning>
         <RouteAccessibility />
-        <Suspense fallback={<UserNavFallback />}>
+        <Suspense fallback={<UserNavFallback profile={profile} />}>
           <UserNav profile={profile} />
         </Suspense>
         <div id="main-content" tabIndex={-1} className="flex-1 outline-none">{children}</div>
-        <SiteFooter />
+        <SiteFooter homeHref={homeHref} showCustomerLinks={hasCustomerMembership} signedIn={Boolean(user)} />
         <Toaster />
       </body>
     </html>

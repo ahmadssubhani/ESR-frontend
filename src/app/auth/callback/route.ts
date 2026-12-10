@@ -1,37 +1,101 @@
-// app/auth/callback/route.ts
-import { createClient } from '@/lib/supabase/server'
+import { NextRequest } from 'next/server'
 import { ensureUserProfile } from '@/lib/ensure-profile'
-import { NextResponse } from 'next/server'
+import { activateAccountRole, type AccountRole } from '@/lib/auth/activate-role'
+import {
+  OAUTH_NEXT_COOKIE,
+  OAUTH_ROLE_COOKIE,
+  RECOVERY_COOKIE,
+  safeRedirectPath,
+} from '@/lib/auth/auth-cookies'
+import { createCallbackSupabaseClient } from '@/lib/auth/callback-client'
 
-export async function GET(request: Request) {
+function decodeCookieValue(value: string | undefined) {
+  if (!value) return undefined
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
+}
+
+export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url)
   const code = searchParams.get('code')
-  const next = searchParams.get('next') ?? '/user/offers'
-  const expectedRole = searchParams.get('role')
+  const tokenHash = searchParams.get('token_hash')
+  const otpType = searchParams.get('type')
+  const cookieNext = decodeCookieValue(request.cookies.get(OAUTH_NEXT_COOKIE)?.value)
+  const next = safeRedirectPath(searchParams.get('next') ?? cookieNext, '/user/offers')
+  const cookieRole = decodeCookieValue(request.cookies.get(OAUTH_ROLE_COOKIE)?.value)
+  const expectedRole = searchParams.get('role') ?? cookieRole
+  const accountRole: AccountRole = expectedRole === 'restaurant' ? 'restaurant' : 'customer'
   const error = searchParams.get('error')
-  const error_description = searchParams.get('error_description')
+  const errorDescription = searchParams.get('error_description')
+  const hasRecoveryCookie = request.cookies.get(RECOVERY_COOKIE)?.value === '1'
+  const isPasswordRecovery =
+    searchParams.get('flow') === 'recovery' ||
+    otpType === 'recovery' ||
+    hasRecoveryCookie
 
-  // If there's an error from Google/OAuth
+  const { supabase, redirectWithCookies } = await createCallbackSupabaseClient(request)
+
+  if (isPasswordRecovery) {
+    const resetPage = new URL('/auth/reset-password', origin)
+    const requestNewLinkPage = new URL('/auth/forgot-password', origin)
+    if (error) {
+      console.error('Password recovery callback returned an error:', error, errorDescription)
+      return redirectWithCookies(requestNewLinkPage)
+    }
+
+    // Without code/token_hash, preserve any client-side #access_token recovery hash on /auth/reset-password.
+    if (!code && !tokenHash) {
+      return redirectWithCookies(resetPage)
+    }
+
+    try {
+      if (tokenHash && otpType === 'recovery') {
+        const { error: verifyError } = await supabase.auth.verifyOtp({
+          type: 'recovery',
+          token_hash: tokenHash,
+        })
+        if (verifyError) {
+          console.error('Password recovery token verification failed:', verifyError.message)
+          return redirectWithCookies(requestNewLinkPage)
+        }
+        return redirectWithCookies(resetPage)
+      }
+
+      if (code) {
+        const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code)
+        if (exchangeError) {
+          console.error('Password recovery code exchange failed:', exchangeError.message)
+          return redirectWithCookies(requestNewLinkPage)
+        }
+        return redirectWithCookies(resetPage)
+      }
+    } catch (callbackError) {
+      console.error('Could not complete the password recovery callback:', callbackError)
+      return redirectWithCookies(requestNewLinkPage)
+    }
+  }
+
   if (error) {
-    console.error('OAuth error:', error, error_description)
-    return NextResponse.redirect(
-      `${origin}/auth/login?role=${expectedRole === 'restaurant' ? 'restaurant' : 'customer'}&error=${encodeURIComponent(error_description || error)}`
+    console.error('OAuth error:', error, errorDescription)
+    return redirectWithCookies(
+      `${origin}/auth/login?role=${accountRole}&error=${encodeURIComponent(errorDescription || error)}`
     )
   }
 
   if (code) {
     try {
-      const supabase = await createClient()
       const { data, error: exchangeError } = await supabase.auth.exchangeCodeForSession(code)
-      
+
       if (exchangeError) {
         console.error('Exchange error:', exchangeError)
-        return NextResponse.redirect(
-          `${origin}/auth/login?role=${expectedRole === 'restaurant' ? 'restaurant' : 'customer'}&error=${encodeURIComponent(exchangeError.message)}`
+        return redirectWithCookies(
+          `${origin}/auth/login?role=${accountRole}&error=${encodeURIComponent(exchangeError.message)}`
         )
       }
 
-      // Backfill profiles for users created before the trigger / missing a row
       if (data.user) {
         try {
           await ensureUserProfile(data.user)
@@ -40,41 +104,36 @@ export async function GET(request: Request) {
         }
       }
 
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('role, status')
-        .eq('id', data.user.id)
-        .single()
+      const isOAuthUser = Boolean(
+        data.user.identities?.some((identity) => identity.provider && identity.provider !== 'email') ||
+        (data.user.app_metadata?.provider && data.user.app_metadata.provider !== 'email')
+      )
 
-      const isRestaurantAccount = profile?.role === 'restaurant' || profile?.role === 'owner'
-      if (expectedRole && (expectedRole === 'restaurant') !== isRestaurantAccount) {
+      const activation = await activateAccountRole(data.user.id, accountRole, {
+        ensureCustomerForOAuth: accountRole === 'customer' && isOAuthUser,
+        user: data.user,
+      })
+      if (!activation.ok) {
         const { error: signOutError } = await supabase.auth.signOut()
-        if (signOutError) console.error('Could not clear the session after an account-type mismatch:', signOutError.message)
-        const type = isRestaurantAccount ? 'restaurant owner' : 'customer'
-        return NextResponse.redirect(
-          `${origin}/auth/login?role=${expectedRole === 'restaurant' ? 'restaurant' : 'customer'}&error=${encodeURIComponent(`This email is registered as a ${type}. Choose that account type to sign in.`)}`
+        if (signOutError) console.error('Could not clear the session after account activation failed:', signOutError.message)
+        return redirectWithCookies(
+          `${origin}/auth/login?role=${accountRole}&error=${encodeURIComponent(activation.error)}`
         )
       }
 
-      if (profile?.status === 'suspended') {
-        const { error: signOutError } = await supabase.auth.signOut()
-        if (signOutError) console.error('Could not clear suspended restaurant session:', signOutError.message)
-        return NextResponse.redirect(`${origin}/auth/login?role=restaurant&error=suspended`)
+      let destination = accountRole === 'restaurant' ? '/restaurant/overview' : next
+      if (accountRole === 'customer' && (destination === '/business' || !destination.startsWith('/'))) {
+        destination = '/user/offers'
       }
-
-      let destination = next
-      if (isRestaurantAccount) destination = '/restaurant/overview'
-      else if (next === '/business') destination = '/auth/login?role=restaurant'
-      else if (!destination.startsWith('/')) destination = '/user/offers'
-      return NextResponse.redirect(`${origin}${destination}`)
+      return redirectWithCookies(`${origin}${destination}`)
     } catch (err) {
       console.error('Callback error:', err)
-      return NextResponse.redirect(
-        `${origin}/auth/login?role=${expectedRole === 'restaurant' ? 'restaurant' : 'customer'}&error=Authentication failed`
+      return redirectWithCookies(
+        `${origin}/auth/login?role=${accountRole}&error=Authentication failed`
       )
     }
   }
 
-  // No code provided - redirect to home
-  return NextResponse.redirect(origin)
+  // Fallback to /auth/login (not /) so any implicit #type=recovery hash is intercepted instead of hitting /auth/signup.
+  return redirectWithCookies(`${origin}/auth/login`)
 }

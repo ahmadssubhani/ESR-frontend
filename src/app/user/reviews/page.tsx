@@ -1,69 +1,66 @@
-const SAMPLE_POSTS = [
-  {
-    id: 'p1',
-    user: 'Ayesha K',
-    restaurant: "Pizzeria Bella",
-    item: 'Margherita Pizza',
-    rating: 5,
-    text: 'Perfect crust, fresh basil and fantastic cheese — used the 30% off deal and it was worth it!',
-    verified: true,
-  },
-  {
-    id: 'p2',
-    user: 'Hamza R',
-    restaurant: 'Ammi\'s Home Kitchen',
-    item: 'Special Biryani Combo',
-    rating: 4,
-    text: 'Home-made flavours, generous portions. Slightly spicy but amazing aroma.',
-    verified: true,
-  },
-  {
-    id: 'p3',
-    user: 'Sania M',
-    restaurant: 'Chai Khana',
-    item: 'Chai & Paratha Deal',
-    rating: 4,
-    text: 'Great early-morning combo. Paratha was flaky and chai was on point.',
-    verified: false,
-  },
-  {
-    id: 'p4',
-    user: 'Omar B',
-    restaurant: 'Tokyo Sushi Bar',
-    item: 'Salmon Roll Sushi Platter',
-    rating: 5,
-    text: 'Fresh fish and clean presentation. Claimed voucher and saved 25%!',
-    verified: true,
-  },
-]
+import Link from 'next/link'
+import { createClient } from '@/lib/supabase/server'
+import { requireUser } from '@/lib/auth/require-user'
 
-function Stars({ n }: { n: number }) {
-  return <span className="text-red-500">{'★'.repeat(n)}{'☆'.repeat(5 - n)}</span>
-}
+export default async function MyReviewsPage() {
+  const supabase = await createClient()
+  const user = await requireUser(supabase, '/auth/login?role=customer&next=%2Fuser%2Freviews')
 
-export default function Page() {
+  const { data: reviews, error } = await supabase
+    .from('reviews')
+    .select('id, comment, rating_overall, created_at, is_active, restaurants(name), offers(name)')
+    .eq('user_id', user.id)
+    .order('created_at', { ascending: false })
+  if (error) throw error
+
   return (
-    <main className="max-w-5xl mx-auto px-4 py-12">
-      <h1 className="text-2xl font-bold">Foodie Feed</h1>
-      <p className="mt-2 text-gray-600 mb-6">A feed of verified reviews, photos and quick notes from food lovers across Pakistan.</p>
+    <section className="mx-auto max-w-4xl space-y-6">
+      <header>
+        <p className="esr-eyebrow">Your ESR account</p>
+        <h1 className="esr-serif mt-2 text-3xl font-semibold text-[var(--plum)]">My reviews</h1>
+        <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
+          Reviews you have shared with the ESR community.
+        </p>
+      </header>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {SAMPLE_POSTS.map((p) => (
-          <article key={p.id} className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="text-sm font-bold">{p.user}</div>
-                <div className="text-xs text-gray-500">{p.restaurant} • <span className="font-medium">{p.item}</span></div>
-              </div>
-              <div className="text-right">
-                <div className="text-sm"><Stars n={p.rating} /></div>
-                {p.verified && <div className="text-xs text-emerald-600 font-medium mt-1">Verified Review</div>}
-              </div>
-            </div>
-            <p className="mt-3 text-gray-700">{p.text}</p>
-          </article>
-        ))}
-      </div>
-    </main>
+      {reviews.length === 0 ? (
+        <div className="esr-card p-6 text-center sm:p-8">
+          <h2 className="esr-serif text-xl font-semibold text-[var(--plum)]">No reviews yet</h2>
+          <p className="mt-2 text-sm text-[var(--muted)]">Visit a restaurant to share your first review.</p>
+          <Link href="/user/offers" className="esr-primary-button mt-5 inline-flex min-h-11 items-center justify-center rounded-full px-5 text-sm font-semibold">
+            Explore restaurants
+          </Link>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {reviews.map((review) => {
+            const restaurant = Array.isArray(review.restaurants) ? review.restaurants[0] : review.restaurants
+            const offer = Array.isArray(review.offers) ? review.offers[0] : review.offers
+            const rating = review.rating_overall ?? 0
+
+            return (
+              <article key={review.id} className="esr-card space-y-3 p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="font-semibold text-[var(--plum)]">{restaurant?.name || 'Restaurant'}</h2>
+                    {offer?.name && <p className="mt-1 text-sm text-[var(--muted)]">{offer.name}</p>}
+                  </div>
+                  <div className="text-right">
+                    <p className="font-semibold text-[var(--crimson)]">{rating.toFixed(1)} / 5</p>
+                    <time dateTime={review.created_at} className="text-xs text-[var(--muted)]">
+                      {new Date(review.created_at).toLocaleDateString('en-PK')}
+                    </time>
+                  </div>
+                </div>
+                <p className="text-sm leading-6 text-[var(--plum)]">{review.comment || 'No written comment.'}</p>
+                {!review.is_active && (
+                  <p className="text-xs font-medium text-[var(--muted)]">This review is not currently published.</p>
+                )}
+              </article>
+            )
+          })}
+        </div>
+      )}
+    </section>
   )
 }

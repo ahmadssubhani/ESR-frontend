@@ -38,6 +38,13 @@ export default function UserNav({ profile }: Props) {
   const unreadCount = notifications.filter((notification) => !notification.read).length
   const firstName = userName.trim().split(/\s+/)[0] || 'Account'
   const isSignedIn = Boolean(navProfile)
+  const isRestaurantAccount = navProfile?.role === 'restaurant' || navProfile?.role === 'owner'
+  const isCustomerAccount = navProfile?.role === 'customer' || navProfile?.role === 'diner'
+  const homeHref = isRestaurantAccount
+    ? '/restaurant/overview'
+    : isCustomerAccount
+      ? '/user/offers'
+      : '/auth/login'
   const accountLoading = profileLoading
 
   useEffect(() => {
@@ -147,7 +154,11 @@ export default function UserNav({ profile }: Props) {
       <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--background)]/95 shadow-sm backdrop-blur">
         <div className="mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-5 lg:gap-8">
-            <Link href="/user/offers" className="group flex shrink-0 flex-col leading-none" aria-label="ESR Discover">
+            <Link
+              href={homeHref}
+              className="group flex shrink-0 flex-col leading-none"
+              aria-label={isRestaurantAccount ? 'ESR restaurant workspace' : isCustomerAccount ? 'ESR Discover' : 'ESR sign in'}
+            >
               <span className="esr-serif text-[1.7rem] font-bold tracking-tight">
                 esr<span className="text-[var(--gold)]">.</span>
               </span>
@@ -156,7 +167,7 @@ export default function UserNav({ profile }: Props) {
               </span>
             </Link>
 
-            {isSignedIn && <nav aria-label="Main navigation" className="hidden items-center gap-1 md:flex">
+            {isCustomerAccount && <nav aria-label="Main navigation" className="hidden items-center gap-1 md:flex">
               <Link
                 href="/user/offers"
                 aria-current={isDiscover ? 'page' : undefined}
@@ -275,11 +286,11 @@ export default function UserNav({ profile }: Props) {
                 Loading…
               </span>
             ) : isSignedIn ? (
-              (navProfile?.role === 'restaurant' || navProfile?.role === 'owner') && navProfile?.status !== 'suspended' ? (
+              isRestaurantAccount && navProfile?.status !== 'suspended' ? (
                 <Link href="/restaurant/overview" aria-label={`ESR restaurant workspace: ${navProfile.restaurant_name || 'Restaurant'}`} className="inline-flex min-h-11 max-w-[30vw] min-w-0 items-center truncate rounded-[10px] bg-[var(--crimson)] px-3.5 text-sm font-bold text-white hover:bg-[var(--crimson-hover)] sm:max-w-64">
                   ESR · {navProfile.restaurant_name || 'Restaurant'}
                 </Link>
-              ) : (navProfile?.role === 'restaurant' || navProfile?.role === 'owner') ? (
+              ) : isRestaurantAccount ? (
                 <Link href="/auth/login?role=restaurant&error=suspended" aria-label="Restaurant workspace" className="inline-flex min-h-11 max-w-[30vw] min-w-0 items-center truncate rounded-[10px] bg-[var(--surface-muted)] px-3.5 text-sm font-bold text-[var(--plum)] sm:max-w-64">
                   Suspended
                 </Link>
@@ -340,7 +351,7 @@ export default function UserNav({ profile }: Props) {
             className="border-t border-[var(--border)] bg-[var(--background)] px-4 py-3 md:hidden"
           >
             <div className="mx-auto flex max-w-7xl flex-col gap-1">
-              {isSignedIn && (
+              {isCustomerAccount && (
                 <>
                   <Link
                     href="/user/offers"
@@ -391,17 +402,17 @@ export default function UserNav({ profile }: Props) {
                 </>
               )}
               {accountLoading && <p role="status" aria-live="polite" className="px-3 py-2 text-sm font-semibold text-[var(--muted)]">Loading account…</p>}
-              {!accountLoading && (navProfile?.role === 'restaurant' || navProfile?.role === 'owner') && navProfile?.status !== 'suspended' && (
+              {!accountLoading && isRestaurantAccount && navProfile?.status !== 'suspended' && (
                 <Link href="/restaurant/overview" onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center justify-center rounded-[10px] bg-[var(--crimson)] px-3 font-bold text-white">
                   ESR · {navProfile.restaurant_name || 'Restaurant'}
                 </Link>
               )}
-              {!accountLoading && (navProfile?.role === 'restaurant' || navProfile?.role === 'owner') && navProfile?.status === 'suspended' && (
+              {!accountLoading && isRestaurantAccount && navProfile?.status === 'suspended' && (
                 <Link href="/auth/login?role=restaurant&error=suspended" onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center justify-center rounded-[10px] bg-[var(--surface-muted)] px-3 font-bold text-[var(--plum)]">
                   Account suspended
                 </Link>
               )}
-              {!accountLoading && navProfile && !['restaurant', 'owner'].includes(navProfile.role) && (
+              {!accountLoading && isCustomerAccount && navProfile && (
                 <Link href="/user/profile" onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center gap-2 rounded-full bg-[var(--crimson)] px-3 font-bold text-white">
                   <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/20">{firstName.charAt(0).toUpperCase()}</span>
                   {firstName}

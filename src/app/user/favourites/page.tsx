@@ -1,8 +1,8 @@
 import FavouritesClient from '@/components/user/FavouritesClient'
-import { redirect } from 'next/navigation'
+import { requireUser } from '@/lib/auth/require-user'
 
 export default function FavouritesPage() {
-  const demoMode = process.env.NEXT_PUBLIC_DEMO_MODE !== 'false'
+  const demoMode = process.env.NEXT_PUBLIC_DEMO_MODE === 'true'
   if (demoMode) return <FavouritesClient initialItems={[]} demoMode />
   return <FavouritesPageLive />
 }
@@ -10,8 +10,7 @@ export default function FavouritesPage() {
 async function FavouritesPageLive() {
   const { createClient } = await import('@/lib/supabase/server')
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) redirect('/auth/login?next=%2Fuser%2Ffavourites')
+  const user = await requireUser(supabase, '/auth/login?role=customer&next=%2Fuser%2Ffavourites')
   const { data } = await supabase
     .from('user_offers')
     .select(`*, offers(*, restaurants(id, name, cover_url, logo_url, categories(name)))`)

@@ -136,6 +136,34 @@ function buildSpec(origin: string): Json {
   // Remove every OPTIONS (CORS preflight) operation
   for (const p of Object.keys(P)) delete P[p].options
 
+  // Hide sections from the docs
+  const hiddenPrefixes = [
+    '/api/offers',
+    '/api/coupons',
+    '/api/live',
+    '/api/health',
+    '/api/admin/discount-availed',
+    '/api/feed/stories',
+    '/api/tags',
+  ]
+  for (const p of Object.keys(P)) {
+    if (hiddenPrefixes.some((h) => p === h || p.startsWith(h + '/'))) delete P[p]
+  }
+
+  const feedOperations: [string, string[]][] = [
+    ['/api/reviews', ['get', 'post']],
+    ['/api/reviews/{id}/like', ['post']],
+    ['/api/reviews/{id}/comments', ['get', 'post']],
+  ]
+  for (const [path, methods] of feedOperations) {
+    for (const method of methods) {
+      if (P[path]?.[method]) P[path][method].tags = ['Feed']
+    }
+  }
+
+  const hiddenTags = ['Offers', 'Coupons', 'Flask']
+  spec.tags = (spec.tags ?? []).filter((t: Json) => !hiddenTags.includes(t.name))
+
   // Signup: no token in the response, no auth needed
   if (P['/api/auth/signup']?.post) {
     const op = P['/api/auth/signup'].post

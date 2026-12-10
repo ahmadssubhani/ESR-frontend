@@ -78,6 +78,59 @@
     }
   },
   "paths": {
+    "/api/auth/activate-role": {
+      "post": {
+        "summary": "POST auth activate-role",
+        "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
+        "tags": [
+          "Auth"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/login": {
       "post": {
         "summary": "Email/password login (mobile)",
@@ -408,6 +461,27 @@
                   },
                   "full_name": {
                     "type": "string"
+                  },
+                  "phone": {
+                    "type": "string",
+                    "description": "Customer mobile number"
+                  },
+                  "gender": {
+                    "type": "string",
+                    "enum": [
+                      "woman",
+                      "man",
+                      "non_binary",
+                      "prefer_not_to_say"
+                    ]
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "customer",
+                      "restaurant"
+                    ],
+                    "default": "customer"
                   }
                 }
               }
@@ -1481,7 +1555,7 @@
         }
       },
       "put": {
-        "summary": "PUT profile",
+        "summary": "Update profile",
         "description": "Mobile-ready REST endpoint. Send `Authorization: Bearer <access_token>` when security is required.",
         "tags": [
           "Profile"
@@ -1513,6 +1587,37 @@
                     "error": {
                       "type": "string"
                     }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "full_name": {
+                    "type": "string"
+                  },
+                  "phone": {
+                    "type": "string"
+                  },
+                  "gender": {
+                    "type": "string",
+                    "enum": [
+                      "woman",
+                      "man",
+                      "non_binary",
+                      "prefer_not_to_say"
+                    ],
+                    "nullable": true
+                  },
+                  "image_url": {
+                    "type": "string"
                   }
                 }
               }

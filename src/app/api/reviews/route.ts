@@ -23,6 +23,15 @@ export async function POST(request: NextRequest) {
   const { data: { user } } = await getApiUser(supabase)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
+  const { data: isCustomer, error: membershipError } = await supabase.rpc('is_customer_account')
+  if (membershipError) {
+    console.error('Could not verify customer membership before creating a review:', membershipError.message)
+    return NextResponse.json({ error: 'Could not verify your customer account.' }, { status: 500 })
+  }
+  if (!isCustomer) {
+    return NextResponse.json({ error: 'Register as a customer before creating reviews.' }, { status: 403 })
+  }
+
   const body = await request.json()
   const { images, ...reviewData } = body
 

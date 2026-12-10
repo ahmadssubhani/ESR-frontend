@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T07:31:42.197Z",
+  "generatedAt": "2026-12-09T13:23:12.424Z",
   "mobileBaseUrl": "https://esr-web-frontend.vercel.app/api",
   "auth": {
     "bearerHeader": "Authorization: Bearer <access_token>",
@@ -12,6 +12,13 @@
   "swaggerUi": "/api-docs",
   "openApiJson": "/api/openapi.json",
   "endpoints": [
+    {
+      "method": "POST",
+      "path": "/api/auth/activate-role",
+      "auth": true,
+      "source": "next",
+      "file": "auth/activate-role/route.ts"
+    },
     {
       "method": "POST",
       "path": "/api/auth/login",

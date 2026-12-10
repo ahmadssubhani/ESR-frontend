@@ -5,22 +5,19 @@ import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { AlertCircle } from 'lucide-react'
 import AuthPageShell from '@/components/auth/AuthPageShell'
+import {
+  clearBrowserCookie,
+  OAUTH_NEXT_COOKIE,
+  OAUTH_ROLE_COOKIE,
+  RECOVERY_COOKIE,
+  safeRedirectPath,
+  setBrowserCookie,
+} from '@/lib/auth/auth-cookies'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
 import { ButtonLoader } from '@/components/ui/loader'
 
 type AccountType = 'customer' | 'restaurant'
-
-function safeRedirectPath(value: string | null, fallback: string) {
-  if (!value) return fallback
-  try {
-    const target = new URL(value, 'https://esr.invalid')
-    if (target.origin !== 'https://esr.invalid') return fallback
-    return `${target.pathname}${target.search}${target.hash}`
-  } catch {
-    return fallback
-  }
-}
 
 function LoginForm() {
   const router = useRouter()
@@ -45,7 +42,14 @@ function LoginForm() {
     setStatus('')
 
     try {
+      clearBrowserCookie(RECOVERY_COOKIE)
       const supabase = createClient()
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+      if (sessionError) throw sessionError
+      if (session) {
+        throw new Error('You are already signed in. Sign out before switching account types.')
+      }
+
       const { error: loginError } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
       if (loginError) throw loginError
 
@@ -53,30 +57,19 @@ function LoginForm() {
       if (userError) throw userError
       if (!user) throw new Error('Could not verify the signed-in account.')
 
-      const { data: profile, error: profileError } = await supabase
-        .from('profiles')
-        .select('role, status')
-        .eq('id', user.id)
-        .maybeSingle()
-      if (profileError) throw profileError
-
-      const isRestaurantAccount = profile?.role === 'restaurant' || profile?.role === 'owner'
-      const roleMatches = accountType === 'restaurant'
-        ? isRestaurantAccount
-        : profile?.role === 'customer' || profile?.role === 'diner'
-      if (!roleMatches) {
+      const activationResponse = await fetch('/api/auth/activate-role', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: accountType }),
+      })
+      const activationResult: { error?: string } | null = await activationResponse.json().catch(() => null)
+      if (!activationResponse.ok) {
         const { error: signOutError } = await supabase.auth.signOut()
         if (signOutError) {
-          console.error('Could not clear the session after an account-type mismatch:', signOutError.message)
-          throw new Error('This email belongs to a different account type, and sign-out did not complete. Please sign out and try again.')
+          console.error('Could not clear the session after account activation failed:', signOutError.message)
+          throw new Error('Account activation failed, and sign-out did not complete. Please sign out and try again.')
         }
-        throw new Error(`This email is registered as a ${isRestaurantAccount ? 'restaurant owner' : 'customer'}. Choose that account type to sign in.`)
-      }
-
-      if (accountType === 'restaurant' && profile?.status === 'suspended') {
-        const { error: signOutError } = await supabase.auth.signOut()
-        if (signOutError) console.error('Could not clear suspended restaurant session:', signOutError.message)
-        throw new Error('Your restaurant account is suspended. Contact ESR support.')
+        throw new Error(activationResult?.error || 'This account type is not registered. Register first, then sign in.')
       }
 
       const destination = accountType === 'restaurant'
@@ -100,10 +93,24 @@ function LoginForm() {
     setError('')
     setStatus('')
     try {
+      clearBrowserCookie(RECOVERY_COOKIE)
       const supabase = createClient()
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+      if (sessionError) throw sessionError
+      if (session) {
+        throw new Error('You are already signed in. Sign out before switching account types.')
+      }
+
+      const nextPath = safeRedirectPath(
+        searchParams.get('next'),
+        accountType === 'restaurant' ? '/restaurant/overview' : '/user/offers'
+      )
+      setBrowserCookie(OAUTH_ROLE_COOKIE, accountType, 600)
+      setBrowserCookie(OAUTH_NEXT_COOKIE, nextPath, 600)
+
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider: 'google',
-        options: { redirectTo: `${window.location.origin}/auth/callback?role=${accountType}` },
+        options: { redirectTo: `${window.location.origin}/auth/callback` },
       })
       if (oauthError) throw oauthError
     } catch (oauthError) {
@@ -148,7 +155,10 @@ function LoginForm() {
             <input id="login-email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required placeholder="you@example.com" className="esr-auth-input min-h-12 w-full rounded-xl px-4 text-base placeholder:text-[var(--muted)]" />
           </div>
           <div>
-            <label htmlFor="login-password" className="mb-2 block text-base font-semibold text-[var(--plum)]">Password</label>
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <label htmlFor="login-password" className="block text-base font-semibold text-[var(--plum)]">Password</label>
+              <Link href="/auth/forgot-password" className="esr-auth-link text-sm">Forgot password?</Link>
+            </div>
             <input id="login-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required className="esr-auth-input min-h-12 w-full rounded-xl px-4 text-base" />
           </div>
           <button type="submit" disabled={loading} className="esr-primary-button flex min-h-12 w-full items-center justify-center gap-2 px-4 py-3 text-base disabled:cursor-not-allowed disabled:opacity-60">

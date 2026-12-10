@@ -39,6 +39,15 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Please sign in to claim this voucher.' }, { status: 401 })
   }
 
+  const { data: isCustomer, error: membershipError } = await supabase.rpc('is_customer_account')
+  if (membershipError) {
+    console.error('Could not verify customer membership before claiming a voucher:', membershipError.message)
+    return NextResponse.json({ error: 'Could not verify your customer account.' }, { status: 500 })
+  }
+  if (!isCustomer) {
+    return NextResponse.json({ error: 'Register as a customer before claiming vouchers.' }, { status: 403 })
+  }
+
   const body: unknown = await request.json().catch(() => null)
   const offerId = body && typeof body === 'object' && !Array.isArray(body) && 'offer_id' in body && typeof body.offer_id === 'string'
     ? body.offer_id

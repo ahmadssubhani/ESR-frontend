@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createAdminClient, createClient } from '@/lib/supabase/server'
+import { createAdminClient, createClient, getApiUser } from '@/lib/supabase/server'
 
 type OfferData = {
   restaurant_id: string
@@ -17,7 +17,7 @@ type OfferData = {
 
 export async function POST(request: NextRequest) {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { data: { user } } = await getApiUser(supabase)
   if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 })
   const { data: profile } = await supabase.from('profiles').select('role, restaurant_id, status').eq('id', user.id).single()
   if (profile?.role !== 'restaurant' || profile.status === 'suspended' || !profile.restaurant_id) {

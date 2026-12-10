@@ -1,4 +1,5 @@
 export type Json = string | number | boolean | null | { [key: string]: Json } | Json[]
+export type ProfileGender = 'woman' | 'man' | 'non_binary' | 'prefer_not_to_say'
 
 export type Database = {
   public: {
@@ -9,6 +10,7 @@ export type Database = {
           email: string | null
           full_name: string | null
           phone: string | null
+          gender: ProfileGender | null
           location: string | null
           image_url: string | null
           registration_code: string | null
@@ -24,6 +26,30 @@ export type Database = {
         }
         Update: Partial<Database['public']['Tables']['profiles']['Row']>
         Relationships: []
+      }
+      customers: {
+        Row: {
+          id: string
+          email: string | null
+          full_name: string | null
+          phone: string | null
+          gender: ProfileGender | null
+          location: string | null
+          image_url: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: Pick<Database['public']['Tables']['customers']['Row'], 'id'> & Partial<Omit<Database['public']['Tables']['customers']['Row'], 'id'>>
+        Update: Partial<Database['public']['Tables']['customers']['Row']>
+        Relationships: [
+          {
+            foreignKeyName: 'customers_id_fkey'
+            columns: ['id']
+            isOneToOne: true
+            referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+        ]
       }
       categories: {
         Row: { id: string; name: string; created_at: string }
@@ -449,6 +475,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      is_customer_account: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       apply_coupon: {
         Args: { p_user_id: string; p_coupon_code: string; p_offer_id: string }
         Returns: Json

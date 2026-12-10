@@ -6,7 +6,7 @@ import { DEMO_RESTAURANTS } from '@/lib/demo-data'
 export const dynamic = 'force-dynamic'
 
 export default async function PopularPage() {
-  if (process.env.NEXT_PUBLIC_DEMO_MODE !== 'false') {
+  if (process.env.NEXT_PUBLIC_DEMO_MODE === 'true') {
     return (
       <section>
         <p className="esr-eyebrow">Loved by local foodies</p>
@@ -42,10 +42,11 @@ export default async function PopularPage() {
   }
 
   const supabase = await createClient()
-  const { data: restaurants } = await supabase
+  const { data: restaurants, error } = await supabase
     .from('restaurants')
     .select(`*, categories(name), reviews(rating_overall)`)
     .eq('is_active', true)
+  if (error) throw error
 
   const sorted: Array<Record<string, any>> = ((restaurants || []) as Array<Record<string, any>>)
     .map(r => {

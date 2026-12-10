@@ -12,17 +12,29 @@ const exploreLinks = [
 const companyLinks = [
   { href: '/services', label: 'B2B Services' },
   { href: '/charity', label: 'ESR Against Hunger' },
-  { href: '/auth/signup?role=restaurant', label: 'Restaurant owners' },
-  { href: '/auth/login', label: 'Sign In' },
 ]
 
-export default function SiteFooter() {
+interface SiteFooterProps {
+  homeHref: string
+  showCustomerLinks: boolean
+  signedIn: boolean
+}
+
+export default function SiteFooter({ homeHref, showCustomerLinks, signedIn }: SiteFooterProps) {
+  const footerCompanyLinks = [
+    ...companyLinks,
+    ...(!signedIn ? [
+      { href: '/auth/signup?role=restaurant', label: 'Restaurant owners' },
+      { href: '/auth/login', label: 'Sign In' },
+    ] : []),
+  ]
+
   return (
     <footer className="mt-auto border-t border-[var(--border)] bg-[var(--surface-muted)] pb-20 text-[var(--muted)] md:pb-0">
       <div className="max-w-6xl mx-auto px-4 py-12">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10">
           <div className="sm:col-span-2">
-            <Link href="/user/offers" className="group inline-flex flex-col leading-none" aria-label="ESR Discover">
+            <Link href={homeHref} className="group inline-flex flex-col leading-none" aria-label="ESR home">
               <span className="esr-serif text-[1.7rem] font-bold tracking-tight">
                 esr<span className="text-[var(--gold)]">.</span>
               </span>
@@ -35,23 +47,24 @@ export default function SiteFooter() {
             </p>
           </div>
 
-          <div>
-            <h3 className="esr-serif mb-4 text-lg font-bold">Explore</h3>
-            <ul className="space-y-2.5 text-sm">
-              {exploreLinks.map((link) => (
-                <li key={link.href}>
-                  <Link href={link.href} className="hover:text-[var(--crimson)] transition-colors">
-                    {link.label}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-
+          {showCustomerLinks && (
+            <div>
+              <h3 className="esr-serif mb-4 text-lg font-bold">Explore</h3>
+              <ul className="space-y-2.5 text-sm">
+                {exploreLinks.map((link) => (
+                  <li key={link.href}>
+                    <Link href={link.href} className="hover:text-[var(--crimson)] transition-colors">
+                      {link.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div>
             <h3 className="esr-serif mb-4 text-lg font-bold">Company</h3>
             <ul className="space-y-2.5 text-sm">
-              {companyLinks.map((link) => (
+              {footerCompanyLinks.map((link) => (
                 <li key={link.href}>
                   <Link href={link.href} className="hover:text-[var(--crimson)] transition-colors">
                     {link.label}

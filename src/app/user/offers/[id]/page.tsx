@@ -1,11 +1,12 @@
 import { createClient } from '@/lib/supabase/server'
 import { notFound } from 'next/navigation'
 import OfferDetail from '@/components/user/OfferDetail'
+import { requireUser } from '@/lib/auth/require-user'
 
 export default async function OfferPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await requireUser(supabase, `/auth/login?role=customer&next=${encodeURIComponent(`/user/offers/${id}`)}`)
 
   const { data: offer } = await supabase
     .from('offers')

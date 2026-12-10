@@ -29,7 +29,7 @@ export default function WorkspaceSidebar() {
       setError('Sign out failed. Please try again.')
       return
     }
-    router.replace('/discover')
+    router.replace('/auth/login?role=restaurant')
     router.refresh()
   }
 
@@ -37,7 +37,7 @@ export default function WorkspaceSidebar() {
     <div className="w-full md:sticky md:top-24 md:w-[240px] md:shrink-0 md:self-start">
       <div className="mb-3 flex items-center justify-between gap-2 md:mb-2">
         <Link
-          href="/discover"
+          href="/user/offers"
           className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-[var(--plum)] hover:text-[var(--crimson)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)]"
         >
           <ArrowLeft aria-hidden="true" size={16} />

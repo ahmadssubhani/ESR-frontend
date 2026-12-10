@@ -4,13 +4,16 @@ import Link from 'next/link'
 import { useState } from 'react'
 import { Menu, X } from 'lucide-react'
 
-export default function UserNavFallback() {
+export default function UserNavFallback({ profile }: { profile: { role: string } | null }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const isRestaurantAccount = profile?.role === 'restaurant' || profile?.role === 'owner'
+  const isCustomerAccount = profile?.role === 'customer' || profile?.role === 'diner'
+  const homeHref = isRestaurantAccount ? '/restaurant/overview' : isCustomerAccount ? '/user/offers' : '/auth/login'
 
   return (
     <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--background)]/95 shadow-sm backdrop-blur">
       <div className="mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
-        <Link href="/user/offers" className="group flex shrink-0 flex-col leading-none" aria-label="ESR Discover">
+        <Link href={homeHref} className="group flex shrink-0 flex-col leading-none" aria-label={isRestaurantAccount ? 'ESR restaurant workspace' : isCustomerAccount ? 'ESR Discover' : 'ESR sign in'}>
           <span className="esr-serif text-[1.7rem] font-bold tracking-tight">esr<span className="text-[var(--gold)]">.</span></span>
           <span className="mt-1 text-[0.625rem] font-bold tracking-[0.13em] text-[var(--muted)]">EAT SLEEP REPEAT</span>
         </Link>

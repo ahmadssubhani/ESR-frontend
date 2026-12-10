@@ -10,29 +10,25 @@ export const metadata: Metadata = {
 }
 
 export default async function OffersPage() {
-  const demoMode = process.env.NEXT_PUBLIC_DEMO_MODE !== 'false'
-  let offers = DEMO_OFFERS
+  const demoMode = process.env.NEXT_PUBLIC_DEMO_MODE === 'true'
+  let offers = demoMode ? DEMO_OFFERS : []
 
   if (!demoMode) {
-    try {
-      const supabase = await createAdminClient()
-      const { data, error } = await supabase
-        .from('offers')
-        .select('*, restaurants!inner(id, name, city, address, country, description, phone_number, opening_hours, lat, lng, cover_url, image_url, logo_url, is_featured, tags, restaurant_type, website, categories(name))')
-        .eq('approval_status', true)
-        .eq('status', 'active')
-        .eq('is_redeemable', true)
-        .eq('is_bumper', false)
-        .eq('restaurants.is_active', true)
-        .lte('valid_from', new Date().toISOString())
-        .gte('valid_till', new Date().toISOString())
-        .order('created_at', { ascending: false })
-        .limit(40)
-      if (error) throw error
-      offers = (data || []) as typeof DEMO_OFFERS
-    } catch (error) {
-      console.error('Live offers unavailable; showing demo restaurants instead:', error)
-    }
+    const supabase = await createAdminClient()
+    const { data, error } = await supabase
+      .from('offers')
+      .select('*, restaurants!inner(id, name, city, address, country, description, phone_number, opening_hours, lat, lng, cover_url, image_url, logo_url, is_featured, tags, restaurant_type, website, categories(name))')
+      .eq('approval_status', true)
+      .eq('status', 'active')
+      .eq('is_redeemable', true)
+      .eq('is_bumper', false)
+      .eq('restaurants.is_active', true)
+      .lte('valid_from', new Date().toISOString())
+      .gte('valid_till', new Date().toISOString())
+      .order('created_at', { ascending: false })
+      .limit(40)
+    if (error) throw error
+    offers = (data || []) as typeof DEMO_OFFERS
   }
 
   return (
@@ -43,7 +39,7 @@ export default async function OffersPage() {
         </div>
       }
     >
-      <OffersClient initialOffers={offers} demoMode={demoMode || offers === DEMO_OFFERS} />
+      <OffersClient initialOffers={offers} demoMode={demoMode} />
     </Suspense>
   )
 }

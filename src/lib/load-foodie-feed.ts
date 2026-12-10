@@ -22,7 +22,8 @@ export async function loadFoodieFeedReviews(): Promise<DbReview[]> {
     .order('created_at', { ascending: false })
     .limit(30)
 
-  if (error || !reviews?.length) return []
+  if (error) throw error
+  if (!reviews?.length) return []
 
   const rows = reviews as ReviewRow[]
   const reviewIds = rows.map((row) => row.id)
@@ -33,17 +34,20 @@ export async function loadFoodieFeedReviews(): Promise<DbReview[]> {
   const [profiles, restaurants, offers, images, likes, comments] = await Promise.all([
     userIds.length
       ? admin.from('profiles').select('id, full_name, image_url').in('id', userIds)
-      : Promise.resolve({ data: [] as { id: string; full_name: string | null; image_url: string | null }[] }),
+      : Promise.resolve({ data: [] as { id: string; full_name: string | null; image_url: string | null }[], error: null }),
     restaurantIds.length
       ? admin.from('restaurants').select('id, name, cover_url').in('id', restaurantIds)
-      : Promise.resolve({ data: [] as { id: string; name: string | null; cover_url: string | null }[] }),
+      : Promise.resolve({ data: [] as { id: string; name: string | null; cover_url: string | null }[], error: null }),
     offerIds.length
       ? admin.from('offers').select('id, name, image_url').in('id', offerIds)
-      : Promise.resolve({ data: [] as { id: string; name: string | null; image_url: string | null }[] }),
+      : Promise.resolve({ data: [] as { id: string; name: string | null; image_url: string | null }[], error: null }),
     admin.from('review_images').select('review_id, image_url').in('review_id', reviewIds),
     admin.from('review_likes').select('review_id, user_id').in('review_id', reviewIds),
     admin.from('review_comments').select('id, review_id').in('review_id', reviewIds),
   ])
+  for (const result of [profiles, restaurants, offers, images, likes, comments]) {
+    if (result.error) throw result.error
+  }
 
   const profileMap = new Map((profiles.data || []).map((row) => [row.id, row]))
   const restaurantMap = new Map((restaurants.data || []).map((row) => [row.id, row]))
@@ -103,10 +107,12 @@ export async function loadFoodieFeedStories(): Promise<DbStory[]> {
     .order('created_at', { ascending: false })
     .limit(40)
 
-  if (error || !data?.length) return []
+  if (error) throw error
+  if (!data?.length) return []
 
   const userIds = [...new Set(data.map((row) => row.user_id))]
-  const { data: profiles } = await admin.from('profiles').select('id, full_name, image_url').in('id', userIds)
+  const { data: profiles, error: profilesError } = await admin.from('profiles').select('id, full_name, image_url').in('id', userIds)
+  if (profilesError) throw profilesError
   const profileMap = new Map((profiles || []).map((row) => [row.id, row]))
 
   return data.map((row) => {

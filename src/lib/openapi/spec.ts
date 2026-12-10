@@ -93,7 +93,11 @@ export const openApiDocument = {
               schema: {
                 type: 'object',
                 required: ['email', 'password'],
-                properties: { email: { type: 'string' }, password: { type: 'string' } },
+                properties: {
+                  email: { type: 'string' },
+                  password: { type: 'string' },
+                  role: { type: 'string', enum: ['customer', 'restaurant'], default: 'customer' },
+                },
               },
             },
           },
@@ -101,6 +105,7 @@ export const openApiDocument = {
         responses: {
           '200': { description: 'Session', content: { 'application/json': { schema: { $ref: '#/components/schemas/SessionTokens' } } } },
           '401': { description: 'Invalid credentials', content: { 'application/json': { schema: err } } },
+          '403': { description: 'Not registered for the selected account type', content: { 'application/json': { schema: err } } },
         },
       }),
     },
@@ -120,6 +125,23 @@ export const openApiDocument = {
                   email: { type: 'string' },
                   password: { type: 'string', minLength: 8 },
                   full_name: { type: 'string' },
+                  phone: { type: 'string', description: 'Customer mobile number' },
+                  gender: {
+                    type: 'string',
+                    enum: ['woman', 'man', 'non_binary', 'prefer_not_to_say'],
+                  },
+                  role: { type: 'string', enum: ['customer', 'restaurant'], default: 'customer' },
+                  restaurant: {
+                    type: 'object',
+                    required: ['name', 'phone_number', 'city', 'area', 'address'],
+                    properties: {
+                      name: { type: 'string' },
+                      phone_number: { type: 'string' },
+                      city: { type: 'string' },
+                      area: { type: 'string' },
+                      address: { type: 'string' },
+                    },
+                  },
                 },
               },
             },
@@ -176,6 +198,11 @@ export const openApiDocument = {
                 properties: {
                   full_name: { type: 'string' },
                   phone: { type: 'string' },
+                  gender: {
+                    type: 'string',
+                    enum: ['woman', 'man', 'non_binary', 'prefer_not_to_say'],
+                    nullable: true,
+                  },
                   location: { type: 'string' },
                   image_url: { type: 'string' },
                 },

@@ -8,7 +8,8 @@ import { toast } from 'sonner'
 import { ButtonLoader } from '@/components/ui/loader'
 import { createClient } from '@/lib/supabase/client'
 import { endDemoSession, getDemoRole, subscribeToDemoRole } from '@/lib/demo-session'
-import type { Review, UserCoupon } from '@/types/database'
+import { isProfileGender, PROFILE_GENDER_OPTIONS } from '@/lib/profile-gender'
+import type { ProfileGender, Review, UserCoupon } from '@/types/database'
 
 type Related<T> = T | T[] | null
 
@@ -32,6 +33,7 @@ interface ProfileProps {
     id: string
     full_name?: string
     phone?: string
+    gender?: ProfileGender | null
     email?: string
     role?: string
     image_url?: string
@@ -41,11 +43,12 @@ interface ProfileProps {
   demoMode?: boolean
 }
 
-export default function ProfileClient({ profile, demoMode = false }: ProfileProps) {
+export default function ProfileClient({ profile, reviews, redemptions, demoMode = false }: ProfileProps) {
   const router = useRouter()
   const demoRole = useSyncExternalStore(subscribeToDemoRole, getDemoRole, () => null)
   const [fullName, setFullName] = useState(profile?.full_name || '')
   const [phone, setPhone] = useState(profile?.phone || '')
+  const [gender, setGender] = useState<ProfileGender | ''>(profile?.gender || '')
   const [isSaving, setIsSaving] = useState(false)
   const [isSigningOut, setIsSigningOut] = useState(false)
   const [saveSuccess, setSaveSuccess] = useState(false)
@@ -104,6 +107,7 @@ export default function ProfileClient({ profile, demoMode = false }: ProfileProp
         body: JSON.stringify({
           full_name: fullName,
           phone,
+          gender: gender || null,
           image_url: profile?.image_url || null,
         }),
       })
@@ -188,6 +192,25 @@ export default function ProfileClient({ profile, demoMode = false }: ProfileProp
               />
             </div>
             <div>
+              <label htmlFor="profile-gender" className="mb-2 block text-sm font-medium text-[var(--muted)]">
+                Gender <span className="font-normal">(optional)</span>
+              </label>
+              <select
+                id="profile-gender"
+                value={gender}
+                onChange={(event) => {
+                  const value = event.target.value
+                  setGender(value === '' || isProfileGender(value) ? value : '')
+                }}
+                className="esr-auth-input min-h-11 w-full rounded-lg px-3 text-sm"
+              >
+                <option value="">Not specified</option>
+                {PROFILE_GENDER_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </div>
+            <div>
               <label htmlFor="profile-email" className="mb-2 block text-sm font-medium text-[var(--muted)]">
                 Email
               </label>
@@ -240,6 +263,9 @@ export default function ProfileClient({ profile, demoMode = false }: ProfileProp
             Your dining activity
           </h2>
           <div className="mt-4 flex flex-wrap gap-2">
+            <p className="basis-full text-sm text-[var(--muted)]">
+              {reviews.length} {reviews.length === 1 ? 'review' : 'reviews'} · {redemptions.length} {redemptions.length === 1 ? 'discount claimed' : 'discounts claimed'}
+            </p>
             <Link
               href="/user/reviews"
               className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-[var(--border)] bg-white px-4 text-sm font-medium text-[var(--plum)] hover:bg-[var(--surface-muted)]"
@@ -247,10 +273,16 @@ export default function ProfileClient({ profile, demoMode = false }: ProfileProp
               My reviews <ArrowRight aria-hidden="true" size={15} />
             </Link>
             <Link
-              href="/user/favourites"
+              href="/user/vouchers"
               className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-[var(--border)] bg-white px-4 text-sm font-medium text-[var(--plum)] hover:bg-[var(--surface-muted)]"
             >
               My discounts <ArrowRight aria-hidden="true" size={15} />
+            </Link>
+            <Link
+              href="/user/favourites"
+              className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-[var(--border)] bg-white px-4 text-sm font-medium text-[var(--plum)] hover:bg-[var(--surface-muted)]"
+            >
+              Saved offers <ArrowRight aria-hidden="true" size={15} />
             </Link>
           </div>
         </section>

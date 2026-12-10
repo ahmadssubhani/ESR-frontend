@@ -21,6 +21,7 @@ create table if not exists profiles (
   email text,
   full_name text,
   phone text,
+  gender text,
   location text,
   image_url text,
   registration_code text,
@@ -31,6 +32,39 @@ create table if not exists profiles (
 
 create index if not exists profiles_email_idx on profiles (email);
 create index if not exists profiles_role_idx on profiles (role);
+
+-- CUSTOMER ACCOUNTS
+-- Passwords remain in Supabase Auth; this table stores customer membership and profile data.
+create table if not exists customers (
+  id uuid primary key references profiles(id) on delete cascade,
+  email text,
+  full_name text,
+  phone text,
+  gender text,
+  location text,
+  image_url text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create or replace function public.is_customer_account()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.customers c
+    join public.profiles p on p.id = c.id
+    where c.id = auth.uid()
+      and p.role in ('customer', 'diner')
+  );
+$$;
+
+revoke all on function public.is_customer_account() from public;
+grant execute on function public.is_customer_account() to anon, authenticated, service_role;
 
 -- =============================================
 -- CATEGORIES
@@ -379,7 +413,7 @@ security definer
 set search_path = public
 as $$
 begin
-  insert into public.profiles (id, email, full_name, image_url)
+  insert into public.profiles (id, email, full_name, phone, gender, image_url)
   values (
     new.id,
     new.email,
@@ -388,6 +422,8 @@ begin
       new.raw_user_meta_data->>'name',
       split_part(new.email, '@', 1)
     ),
+    new.raw_user_meta_data->>'phone',
+    new.raw_user_meta_data->>'gender',
     coalesce(
       new.raw_user_meta_data->>'avatar_url',
       new.raw_user_meta_data->>'picture'
@@ -409,6 +445,33 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function handle_new_user();
 
+create or replace function public.sync_customer_from_profile()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.customers
+  set
+    email = new.email,
+    full_name = new.full_name,
+    phone = new.phone,
+    gender = new.gender,
+    location = new.location,
+    image_url = new.image_url,
+    updated_at = now()
+  where id = new.id;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists sync_customer_from_profile on public.profiles;
+create trigger sync_customer_from_profile
+  after update of email, full_name, phone, gender, location, image_url on public.profiles
+  for each row execute function public.sync_customer_from_profile();
+
 -- =============================================
 -- ATOMIC COUPON REDEMPTION
 -- =============================================
@@ -427,6 +490,12 @@ declare
   v_today_count int;
   v_already_used bool;
 begin
+  if auth.uid() is null
+    or p_user_id is distinct from auth.uid()
+    or not public.is_customer_account() then
+    return json_build_object('success', false, 'error', 'A registered customer account is required');
+  end if;
+
   select id into v_coupon_id
   from coupons
   where code = p_coupon_code
@@ -475,6 +544,7 @@ $$;
 -- ROW LEVEL SECURITY
 -- =============================================
 alter table profiles enable row level security;
+alter table customers enable row level security;
 alter table restaurants enable row level security;
 alter table offers enable row level security;
 alter table coupons enable row level security;
@@ -500,7 +570,7 @@ begin
     from pg_policies
     where schemaname = 'public'
       and tablename in (
-        'profiles', 'categories', 'restaurants', 'restaurant_menu_images',
+        'profiles', 'customers', 'categories', 'restaurants', 'restaurant_menu_images',
         'offers', 'coupons', 'user_coupons', 'user_offers',
         'reviews', 'review_images', 'review_likes', 'review_comments', 'feed_stories',
         'admin_ads', 'application_versions'
@@ -555,6 +625,18 @@ create policy "Admins can view all profiles"
 create policy "Admins can update all profiles"
   on profiles for update
   using (public.is_admin());
+
+-- CUSTOMERS
+create policy "Customers can view own account"
+  on customers for select
+  to authenticated
+  using (auth.uid() = id and public.is_customer_account());
+
+create policy "Customers can update own account"
+  on customers for update
+  to authenticated
+  using (auth.uid() = id and public.is_customer_account())
+  with check (auth.uid() = id and public.is_customer_account());
 
 -- CATEGORIES
 create policy "Anyone can view categories"
@@ -659,11 +741,11 @@ create policy "Admins can manage all coupons"
 -- USER COUPONS
 create policy "Users can view own redemptions"
   on user_coupons for select
-  using (user_id = auth.uid());
+  using (user_id = auth.uid() and public.is_customer_account());
 
 create policy "Users can insert own redemptions"
   on user_coupons for insert
-  with check (user_id = auth.uid());
+  with check (user_id = auth.uid() and public.is_customer_account());
 
 create policy "Owners can view redemptions on their offers"
   on user_coupons for select
@@ -685,8 +767,8 @@ create policy "Admins can view all redemptions"
 -- USER OFFERS (wishlist)
 create policy "Users manage own wishlist"
   on user_offers for all
-  using (user_id = auth.uid())
-  with check (user_id = auth.uid());
+  using (user_id = auth.uid() and public.is_customer_account())
+  with check (user_id = auth.uid() and public.is_customer_account());
 
 -- REVIEWS
 create policy "Anyone can view active reviews"
@@ -695,16 +777,16 @@ create policy "Anyone can view active reviews"
 
 create policy "Authenticated users can create reviews"
   on reviews for insert
-  with check (auth.uid() is not null and user_id = auth.uid());
+  with check (user_id = auth.uid() and public.is_customer_account());
 
 create policy "Users can update own reviews"
   on reviews for update
-  using (user_id = auth.uid())
-  with check (user_id = auth.uid());
+  using (user_id = auth.uid() and public.is_customer_account())
+  with check (user_id = auth.uid() and public.is_customer_account());
 
 create policy "Users can delete own reviews"
   on reviews for delete
-  using (user_id = auth.uid());
+  using (user_id = auth.uid() and public.is_customer_account());
 
 create policy "Admins can manage all reviews"
   on reviews for all
@@ -722,7 +804,7 @@ create policy "Anyone can view review images"
 
 create policy "Authenticated users can add review images"
   on review_images for insert
-  with check (auth.uid() is not null);
+  with check (auth.uid() is not null and public.is_customer_account());
 
 create policy "Admins can manage review images"
   on review_images for all
@@ -740,8 +822,8 @@ create policy "Anyone can view likes"
 
 create policy "Users manage own likes"
   on review_likes for all
-  using (user_id = auth.uid())
-  with check (user_id = auth.uid());
+  using (user_id = auth.uid() and public.is_customer_account())
+  with check (user_id = auth.uid() and public.is_customer_account());
 
 -- REVIEW COMMENTS
 create policy "Anyone can view review comments"
@@ -750,11 +832,11 @@ create policy "Anyone can view review comments"
 
 create policy "Users can comment on reviews"
   on review_comments for insert
-  with check (auth.uid() = user_id);
+  with check (auth.uid() = user_id and public.is_customer_account());
 
 create policy "Users can delete own comments"
   on review_comments for delete
-  using (auth.uid() = user_id);
+  using (auth.uid() = user_id and public.is_customer_account());
 
 create policy "Admins can manage review comments"
   on review_comments for all
@@ -768,11 +850,11 @@ create policy "Anyone can view live stories"
 
 create policy "Users can post own stories"
   on feed_stories for insert
-  with check (auth.uid() = user_id);
+  with check (auth.uid() = user_id and public.is_customer_account());
 
 create policy "Users can delete own stories"
   on feed_stories for delete
-  using (auth.uid() = user_id);
+  using (auth.uid() = user_id and public.is_customer_account());
 
 create policy "Admins can manage feed stories"
   on feed_stories for all

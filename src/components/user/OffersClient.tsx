@@ -747,7 +747,7 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
             share an honest review and enjoy a discount on your next meal.
           </p>
         </div>
-        <div className="relative min-h-[280px] overflow-hidden rounded-[48px_20px_20px_20px] bg-[var(--surface-muted)] sm:min-h-[380px]">
+        <div className="relative min-h-[280px] overflow-hidden rounded-[52px_24px_52px_24px] bg-[var(--surface-muted)] sm:min-h-[380px]">
           <Image
             src="https://images.unsplash.com/photo-1504674900247-0877df9cc836?q=80&w=1200&auto=format&fit=crop"
             alt="A table filled with colourful Pakistani dishes to share"

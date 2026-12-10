@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient, createAdminClient , getApiUser } from '@/lib/supabase/server'
+import { createClient, createAdminClient, getApiUser } from '@/lib/supabase/server'
 
 export async function GET(_: NextRequest, { params }: { params: Promise<{ offerId: string }> }) {
   const { offerId } = await params
@@ -23,11 +23,31 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { data: { user } } = await getApiUser(supabase)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const body = await request.json()
+  const { data: profile, error: profileError } = await supabase
+    .from('profiles')
+    .select('role, restaurant_id, status')
+    .eq('id', user.id)
+    .maybeSingle()
+  if (profileError) return NextResponse.json({ error: 'Could not verify restaurant access.' }, { status: 500 })
+  if (!profile || !['owner', 'restaurant'].includes(profile.role) || !profile.restaurant_id || profile.status === 'suspended') {
+    return NextResponse.json({ error: 'Restaurant workspace access required.' }, { status: 403 })
+  }
+
   const adminClient = await createAdminClient()
+  const { data: offer, error: offerError } = await adminClient
+    .from('offers')
+    .select('restaurant_id')
+    .eq('id', offerId)
+    .maybeSingle()
+  if (offerError) return NextResponse.json({ error: 'Could not verify offer ownership.' }, { status: 500 })
+  if (!offer || offer.restaurant_id !== profile.restaurant_id) {
+    return NextResponse.json({ error: 'You can only add coupons to your own offers.' }, { status: 403 })
+  }
+
+  const body = await request.json()
   const { data, error } = await adminClient
     .from('coupons')
-    .insert({ offer_id: offerId, ...body })
+    .insert({ ...body, offer_id: offerId })
     .select()
     .single()
 

@@ -42,6 +42,31 @@ components:
       type: object
       additionalProperties: true
 paths:
+  /api/auth/activate-role:
+    post:
+      summary: POST auth activate-role
+      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
+        <access_token>` when security is required."
+      tags:
+        - Auth
+      security: &a4
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: *a1
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema: *a2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *a1
   /api/auth/login:
     post:
       summary: Email/password login (mobile)
@@ -219,6 +244,22 @@ paths:
                   minLength: 8
                 full_name:
                   type: string
+                phone:
+                  type: string
+                  description: Customer mobile number
+                gender:
+                  type: string
+                  enum:
+                    - woman
+                    - man
+                    - non_binary
+                    - prefer_not_to_say
+                role:
+                  type: string
+                  enum:
+                    - customer
+                    - restaurant
+                  default: customer
     options:
       summary: OPTIONS auth signup
       description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
@@ -244,8 +285,7 @@ paths:
         <access_token>` when security is required."
       tags:
         - Coupons
-      security: &a4
-        - bearerAuth: []
+      security: *a4
       responses:
         "200":
           description: OK
@@ -741,7 +781,7 @@ paths:
             application/json:
               schema: *a2
     put:
-      summary: PUT profile
+      summary: Update profile
       description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
         <access_token>` when security is required."
       tags:
@@ -758,6 +798,27 @@ paths:
           content:
             application/json:
               schema: *a2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                full_name:
+                  type: string
+                phone:
+                  type: string
+                gender:
+                  type: string
+                  enum:
+                    - woman
+                    - man
+                    - non_binary
+                    - prefer_not_to_say
+                  nullable: true
+                image_url:
+                  type: string
   /api/restaurant/verify-code:
     post:
       summary: POST restaurant verify-code

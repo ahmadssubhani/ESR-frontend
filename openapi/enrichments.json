@@ -30,7 +30,40 @@
             "properties": {
               "email": { "type": "string" },
               "password": { "type": "string", "minLength": 8 },
-              "full_name": { "type": "string" }
+              "full_name": { "type": "string" },
+              "phone": { "type": "string", "description": "Customer mobile number" },
+              "gender": {
+                "type": "string",
+                "enum": ["woman", "man", "non_binary", "prefer_not_to_say"]
+              },
+              "role": {
+                "type": "string",
+                "enum": ["customer", "restaurant"],
+                "default": "customer"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "PUT /api/profile": {
+    "summary": "Update profile",
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "full_name": { "type": "string" },
+              "phone": { "type": "string" },
+              "gender": {
+                "type": "string",
+                "enum": ["woman", "man", "non_binary", "prefer_not_to_say"],
+                "nullable": true
+              },
+              "image_url": { "type": "string" }
             }
           }
         }
