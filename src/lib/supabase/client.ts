@@ -17,12 +17,12 @@
 
 // export const authBackend = {
 //   // Google OAuth Login
-//   async signInWithGoogle(redirectToPath: string = '/user/offers') {
+//   async signInWithGoogle() {
 //     const supabase = createClient()
 //     return await supabase.auth.signInWithOAuth({
 //       provider: 'google',
 //       options: {
-//         redirectTo: `${window.location.origin}${redirectToPath}`,
+//         redirectTo: `${window.location.origin}/auth/callback`,
 //       },
 //     })
 //   },
@@ -147,12 +147,12 @@ export function createClient() {
 
 export const authBackend = {
   // Google OAuth Login
-  async signInWithGoogle(redirectToPath: string = '/user/offers') {
+  async signInWithGoogle() {
     const supabase = createClient()
     return await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: `${window.location.origin}${redirectToPath}`,
+        redirectTo: `${window.location.origin}/auth/callback`,
       },
     })
   },

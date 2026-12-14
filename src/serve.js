@@ -112,12 +112,12 @@ export async function handleSupabaseSessionMiddleware(request) {
 
 // 5. Auth Helpers
 export const authBackend = {
-  async signInWithGoogle(redirectToPath = '/user/offers') {
+  async signInWithGoogle() {
     const supabase = getSupabaseBrowserClient()
     return await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: `${window.location.origin}${redirectToPath}`,
+        redirectTo: `${window.location.origin}/auth/callback`,
       },
     })
   },

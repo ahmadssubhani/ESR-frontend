@@ -73,6 +73,13 @@ export async function GET(request: NextRequest) {
   }
 
   if (code) {
+    console.log('[auth/callback]', {
+      host: request.headers.get('host'),
+      hasCode: Boolean(code),
+      verifierCookies: request.cookies.getAll().map((cookie) => cookie.name).filter((name) => name.includes('code-verifier')),
+      allCookieNames: request.cookies.getAll().map((cookie) => cookie.name),
+    })
+
     try {
       const { data, error: exchangeError } = await supabase.auth.exchangeCodeForSession(code)
 
