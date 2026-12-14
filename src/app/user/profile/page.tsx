@@ -1,7 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import ProfileClient from '@/components/user/ProfileClient'
 import { requireUser } from '@/lib/auth/require-user'
-import { ensureUserProfile } from '@/lib/ensure-profile'
+import { ensureUserProfile, getProfileDisplayName } from '@/lib/ensure-profile'
 
 export default async function ProfilePage() {
   const supabase = await createClient()
@@ -19,16 +19,13 @@ export default async function ProfilePage() {
 
   const profile = profileResult.data
   const ensured = profile ? null : await ensureUserProfile(user)
-  const metaName =
-    (typeof user.user_metadata.full_name === 'string' ? user.user_metadata.full_name : undefined) ??
-    (typeof user.user_metadata.name === 'string' ? user.user_metadata.name : undefined)
   const metaAvatar =
     (typeof user.user_metadata.avatar_url === 'string' ? user.user_metadata.avatar_url : undefined) ??
     (typeof user.user_metadata.picture === 'string' ? user.user_metadata.picture : undefined)
 
   const mappedProfile = {
     id: profile?.id ?? user.id,
-    full_name: profile?.full_name ?? ensured?.full_name ?? metaName ?? user.email?.split('@')[0],
+    full_name: getProfileDisplayName(user, profile?.full_name ?? ensured?.full_name),
     phone: profile?.phone ?? undefined,
     gender: profile?.gender ?? null,
     email: user.email ?? profile?.email ?? undefined,

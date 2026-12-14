@@ -1,14 +1,16 @@
 'use client'
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { AlertCircle, ArrowRight } from 'lucide-react'
+import { AlertCircle, ArrowRight, Camera, UserRound } from 'lucide-react'
 import { toast } from 'sonner'
 import { ButtonLoader } from '@/components/ui/loader'
 import { endDemoSession, getDemoRole, subscribeToDemoRole } from '@/lib/demo-session'
 import { isProfileGender, PROFILE_GENDER_OPTIONS } from '@/lib/profile-gender'
 import { signOutBrowserUser } from '@/lib/auth/browser-session'
+import { createClient } from '@/lib/supabase/client'
 import type { ProfileGender, Review, UserCoupon } from '@/types/database'
 
 type Related<T> = T | T[] | null
@@ -26,6 +28,18 @@ type ProfileRedemption = Pick<UserCoupon, 'id' | 'used_at'> & {
     name: string | null
     restaurants?: Related<{ name: string | null }>
   }>
+}
+
+function getStoredAvatarPath(imageUrl: string, userId: string) {
+  try {
+    const url = new URL(imageUrl)
+    const prefix = `/storage/v1/object/public/avatars/${userId}/`
+    if (!url.pathname.startsWith(prefix)) return null
+    const filename = url.pathname.slice(prefix.length)
+    return filename ? `${userId}/${filename}` : null
+  } catch {
+    return null
+  }
 }
 
 interface ProfileProps {
@@ -50,10 +64,14 @@ export default function ProfileClient({ profile, reviews, redemptions, demoMode 
   const [fullName, setFullName] = useState(profile?.full_name || '')
   const [phone, setPhone] = useState(profile?.phone || '')
   const [gender, setGender] = useState<ProfileGender | ''>(profile?.gender || '')
+  const [avatarUrl, setAvatarUrl] = useState(profile?.image_url || '')
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false)
+  const [avatarError, setAvatarError] = useState<string | null>(null)
   const [isSaving, setIsSaving] = useState(false)
   const [isSigningOut, setIsSigningOut] = useState(false)
   const [saveSuccess, setSaveSuccess] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const avatarInputRef = useRef<HTMLInputElement>(null)
   const isSignOutNavigation = useRef(false)
 
   useEffect(() => {
@@ -88,6 +106,119 @@ export default function ProfileClient({ profile, reviews, redemptions, demoMode 
     }
   }
 
+  async function handleAvatarChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget
+    const file = input.files?.[0]
+    if (!file) return
+    input.value = ''
+    setAvatarError(null)
+
+    const extensionByType: Record<string, string> = {
+      'image/jpeg': 'jpg',
+      'image/png': 'png',
+      'image/webp': 'webp',
+    }
+    const extension = extensionByType[file.type]
+    if (!extension) {
+      const message = 'Choose a JPG, PNG, or WebP image.'
+      setAvatarError(message)
+      toast.error(message)
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      const message = 'Profile photos must be 5 MB or smaller.'
+      setAvatarError(message)
+      toast.error(message)
+      return
+    }
+
+    setIsUploadingAvatar(true)
+    let uploadedPath: string | null = null
+    let profileUpdated = false
+    let supabase: ReturnType<typeof createClient> | null = null
+
+    try {
+      if (demoMode) {
+        if (file.size > 2 * 1024 * 1024) {
+          throw new Error('Demo profile photos must be 2 MB or smaller.')
+        }
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader()
+          reader.onload = () => {
+            if (typeof reader.result === 'string') resolve(reader.result)
+            else reject(new Error('Could not read the selected image.'))
+          }
+          reader.onerror = () => reject(reader.error ?? new Error('Could not read the selected image.'))
+          reader.readAsDataURL(file)
+        })
+        localStorage.setItem('user_avatar', dataUrl)
+        setAvatarUrl(dataUrl)
+        window.dispatchEvent(new Event('user-avatar-changed'))
+        toast.success('Profile photo updated')
+        return
+      }
+
+      supabase = createClient()
+      const { data: { user }, error: userError } = await supabase.auth.getUser()
+      if (userError) throw userError
+      if (!user) throw new Error('Sign in again before changing your profile photo.')
+
+      const previousAvatarPath = avatarUrl ? getStoredAvatarPath(avatarUrl, user.id) : null
+      uploadedPath = `${user.id}/${crypto.randomUUID()}.${extension}`
+      const { error: uploadError } = await supabase.storage
+        .from('avatars')
+        .upload(uploadedPath, file, {
+          cacheControl: '3600',
+          contentType: file.type,
+          upsert: false,
+        })
+      if (uploadError) throw uploadError
+
+      const { data: { publicUrl } } = supabase.storage.from('avatars').getPublicUrl(uploadedPath)
+      const response = await fetch('/api/profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          full_name: fullName,
+          phone,
+          gender: gender || null,
+          image_url: publicUrl,
+        }),
+      })
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(payload.error || 'Failed to save the profile photo.')
+
+      profileUpdated = true
+      if (previousAvatarPath && previousAvatarPath !== uploadedPath) {
+        const { error: removeError } = await supabase.storage.from('avatars').remove([previousAvatarPath])
+        if (removeError) {
+          console.error('Could not remove the previous profile photo:', removeError.message)
+          toast.error('Profile photo saved, but the previous photo could not be removed.')
+        }
+      }
+      setAvatarUrl(publicUrl)
+      try {
+        localStorage.setItem('user_avatar', publicUrl)
+      } catch (storageError) {
+        console.error('Could not cache the profile photo in this browser:', storageError)
+      }
+      window.dispatchEvent(new Event('user-avatar-changed'))
+      toast.success('Profile photo updated')
+      router.refresh()
+    } catch (error) {
+      if (uploadedPath && !profileUpdated && supabase) {
+        const { error: cleanupError } = await supabase.storage.from('avatars').remove([uploadedPath])
+        if (cleanupError) console.error('Could not remove the unlinked profile photo:', cleanupError.message)
+      }
+      console.error('Error updating profile photo:', error)
+      const message = error instanceof Error ? error.message : 'Failed to update profile photo.'
+      setAvatarError(message)
+      toast.error(message)
+    } finally {
+      setIsUploadingAvatar(false)
+    }
+  }
+
   async function handleSaveProfile(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setIsSaving(true)
@@ -110,7 +241,7 @@ export default function ProfileClient({ profile, reviews, redemptions, demoMode 
           full_name: fullName,
           phone,
           gender: gender || null,
-          image_url: profile?.image_url || null,
+          image_url: avatarUrl || null,
         }),
       })
       const payload = await response.json().catch(() => ({}))
@@ -118,6 +249,7 @@ export default function ProfileClient({ profile, reviews, redemptions, demoMode 
 
       localStorage.setItem('user_name', fullName)
       localStorage.setItem('user_phone', phone)
+      if (avatarUrl) localStorage.setItem('user_avatar', avatarUrl)
       window.dispatchEvent(new Event('user-avatar-changed'))
       setSaveSuccess(true)
       toast.success('Profile updated')
@@ -149,6 +281,36 @@ export default function ProfileClient({ profile, reviews, redemptions, demoMode 
   return (
     <div className="min-h-[calc(100vh-8rem)] bg-[var(--background)] px-4 pb-12 pt-12 sm:px-6 sm:pt-16">
       <div className="mx-auto max-w-[870px]">
+        <div className="mb-6 flex flex-col items-center">
+          <div className="relative h-28 w-28 overflow-hidden rounded-full border-4 border-white bg-[var(--surface-muted)] shadow-md">
+            {avatarUrl ? (
+              <Image src={avatarUrl} alt="Profile photo" fill sizes="112px" unoptimized className="object-cover" />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center text-[var(--muted)]">
+                <UserRound aria-hidden="true" size={48} strokeWidth={1.5} />
+              </div>
+            )}
+          </div>
+          <input
+            ref={avatarInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="sr-only"
+            aria-label="Choose a profile photo"
+            onChange={(event) => void handleAvatarChange(event)}
+          />
+          <button
+            type="button"
+            onClick={() => avatarInputRef.current?.click()}
+            disabled={isUploadingAvatar || isSaving}
+            className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-full border border-[var(--border)] bg-white px-4 text-sm font-semibold text-[var(--plum)] hover:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <Camera aria-hidden="true" size={16} />
+            {isUploadingAvatar ? 'Uploading photo…' : 'Edit profile photo'}
+          </button>
+          {avatarError && <p role="alert" className="mt-2 text-center text-sm text-[var(--crimson)]">{avatarError}</p>}
+        </div>
+
         <header className="mb-7 flex items-end justify-between gap-5">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--crimson)]">
@@ -255,7 +417,7 @@ export default function ProfileClient({ profile, reviews, redemptions, demoMode 
             <div className="col-span-full pt-1">
               <button
                 type="submit"
-                disabled={isSaving}
+                disabled={isSaving || isUploadingAvatar}
                 className="esr-primary-button inline-flex min-h-12 items-center justify-center rounded-lg px-6 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {isSaving ? <ButtonLoader label="Saving…" /> : 'Save profile'}

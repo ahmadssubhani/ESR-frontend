@@ -7,13 +7,25 @@ export type NavProfile = {
   role: string
 }
 
+export function getProfileDisplayName(user: User, profileName?: string | null) {
+  const emailPrefix = user.email?.split('@')[0]?.trim().toLowerCase()
+  const profileNameValue = profileName?.trim()
+  if (profileNameValue && profileNameValue.toLowerCase() !== emailPrefix) {
+    return profileNameValue
+  }
+
+  const meta = user.user_metadata ?? {}
+  const metadataName =
+    (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
+    (typeof meta.name === 'string' && meta.name.trim())
+  if (metadataName && metadataName.toLowerCase() !== emailPrefix) return metadataName
+
+  return 'Foodie'
+}
+
 function profileFromUser(user: User): NavProfile {
   const meta = user.user_metadata ?? {}
-  const fullName =
-    (typeof meta.full_name === 'string' && meta.full_name) ||
-    (typeof meta.name === 'string' && meta.name) ||
-    (user.email ? user.email.split('@')[0] : null) ||
-    'Account'
+  const fullName = getProfileDisplayName(user)
 
   const imageUrl =
     (typeof meta.avatar_url === 'string' && meta.avatar_url) ||
@@ -42,7 +54,7 @@ export async function ensureUserProfile(user: User): Promise<NavProfile> {
 
   if (existing) {
     return {
-      full_name: existing.full_name,
+      full_name: getProfileDisplayName(user, existing.full_name),
       image_url: existing.image_url,
       role: existing.role,
     }

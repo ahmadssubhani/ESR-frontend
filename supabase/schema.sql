@@ -901,6 +901,19 @@ values
 on conflict (id) do update
   set public = excluded.public;
 
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'avatars',
+  'avatars',
+  true,
+  5242880,
+  array['image/jpeg', 'image/png', 'image/webp']
+)
+on conflict (id) do update
+  set public = excluded.public,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
 -- Clean old storage policies for these buckets (re-runnable)
 do $$
 declare
@@ -933,6 +946,10 @@ create policy "ESR public read ads"
   on storage.objects for select
   using (bucket_id = 'ads');
 
+create policy "ESR public read avatars"
+  on storage.objects for select
+  using (bucket_id = 'avatars');
+
 create policy "ESR auth upload restaurant-images"
   on storage.objects for insert
   with check (bucket_id = 'restaurant-images' and auth.uid() is not null);
@@ -948,6 +965,14 @@ create policy "ESR auth upload feed-stories"
 create policy "ESR auth upload ads"
   on storage.objects for insert
   with check (bucket_id = 'ads' and auth.uid() is not null);
+
+create policy "ESR auth upload own avatars"
+  on storage.objects for insert
+  to authenticated
+  with check (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
 
 create policy "ESR auth update own restaurant-images"
   on storage.objects for update
@@ -965,6 +990,18 @@ create policy "ESR auth update ads"
   on storage.objects for update
   using (bucket_id = 'ads' and auth.uid() is not null);
 
+create policy "ESR auth update own avatars"
+  on storage.objects for update
+  to authenticated
+  using (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  )
+  with check (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
 create policy "ESR auth delete own review-images"
   on storage.objects for delete
   using (bucket_id = 'review-images' and auth.uid() is not null);
@@ -980,6 +1017,14 @@ create policy "ESR auth delete restaurant-images"
 create policy "ESR auth delete ads"
   on storage.objects for delete
   using (bucket_id = 'ads' and auth.uid() is not null);
+
+create policy "ESR auth delete own avatars"
+  on storage.objects for delete
+  to authenticated
+  using (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
 
 -- =============================================
 -- REALTIME (admin panel + website catalog sync)

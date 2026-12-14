@@ -5,7 +5,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { Bell, Heart, Menu, MessageSquare, Tag, X } from 'lucide-react'
+import { Bell, Heart, Menu, MessageSquare, Tag, UserRound, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 
 interface Props {
@@ -32,11 +32,9 @@ export default function UserNav({ profile }: Props) {
   const [profileLoadError, setProfileLoadError] = useState(false)
   const navProfile = clientProfile === undefined ? profile : clientProfile
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
-  const [userName, setUserName] = useState(profile?.full_name || 'Diner')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [notifications, setNotifications] = useState(initialNotifications)
   const unreadCount = notifications.filter((notification) => !notification.read).length
-  const firstName = userName.trim().split(/\s+/)[0] || 'Account'
   const isSignedIn = Boolean(navProfile)
   const isRestaurantAccount = navProfile?.role === 'restaurant' || navProfile?.role === 'owner'
   const isCustomerAccount = navProfile?.role === 'customer' || navProfile?.role === 'diner'
@@ -131,9 +129,7 @@ export default function UserNav({ profile }: Props) {
   useEffect(() => {
     const updateUserData = () => {
       const localAvatar = localStorage.getItem('user_avatar')
-      const localName = localStorage.getItem('user_name')
       setAvatarUrl(localAvatar || navProfile?.image_url || navProfile?.avatar_url || null)
-      setUserName(localName || navProfile?.full_name || 'Account')
     }
 
     updateUserData()
@@ -303,17 +299,17 @@ export default function UserNav({ profile }: Props) {
               ) : (
                 <Link
                   href="/profile"
-                  aria-label={`Account: ${userName}`}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--crimson)] px-3 text-sm font-bold text-white hover:bg-[var(--crimson-hover)]"
+                  aria-label="View profile"
+                  title="View profile"
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full bg-[var(--crimson)] p-1.5 text-white hover:bg-[var(--crimson-hover)]"
                 >
-                  <span className="relative flex h-7 w-7 items-center justify-center overflow-hidden rounded-full bg-white/20">
+                  <span className="relative flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-white/20">
                     {avatarUrl ? (
-                      <Image src={avatarUrl} alt="" fill sizes="28px" unoptimized={avatarUrl.startsWith('data:') || avatarUrl.includes('supabase.co')} className="object-cover" />
+                      <Image src={avatarUrl} alt="" fill sizes="32px" unoptimized className="object-cover" />
                     ) : (
-                      <span aria-hidden="true">{firstName.charAt(0).toUpperCase()}</span>
+                      <UserRound aria-hidden="true" size={18} />
                     )}
                   </span>
-                  <span className="hidden max-w-36 truncate sm:inline">{firstName}</span>
                 </Link>
               )
             ) : (
@@ -426,9 +422,15 @@ export default function UserNav({ profile }: Props) {
                 </>
               )}
               {!accountLoading && isCustomerAccount && navProfile && (
-                <Link href="/profile" onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center gap-2 rounded-full bg-[var(--crimson)] px-3 font-bold text-white">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/20">{firstName.charAt(0).toUpperCase()}</span>
-                  {firstName}
+                <Link href="/profile" aria-label="View profile" onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center justify-center gap-2 rounded-full bg-[var(--crimson)] px-3 font-bold text-white">
+                  <span className="relative flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-white/20">
+                    {avatarUrl ? (
+                      <Image src={avatarUrl} alt="" fill sizes="32px" unoptimized className="object-cover" />
+                    ) : (
+                      <UserRound aria-hidden="true" size={18} />
+                    )}
+                  </span>
+                  Profile
                 </Link>
               )}
             </div>
