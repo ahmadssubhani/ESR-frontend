@@ -28,7 +28,7 @@ const initialNotifications: NotificationItem[] = []
 export default function UserNav({ profile }: Props) {
   const pathname = usePathname()
   const [clientProfile, setClientProfile] = useState<NavProfile | null | undefined>(undefined)
-  const [profileLoading, setProfileLoading] = useState(false)
+  const [profileLoading, setProfileLoading] = useState(true)
   const [profileLoadError, setProfileLoadError] = useState(false)
   const navProfile = clientProfile === undefined ? profile : clientProfile
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
@@ -75,7 +75,11 @@ export default function UserNav({ profile }: Props) {
       if (!active || currentRequest !== requestId) return
       if (error || !data) {
         if (error) console.error('Could not load the signed-in workspace profile:', error.message)
-        setClientProfile(null)
+        setClientProfile(profile ?? {
+          full_name: 'Account',
+          image_url: null,
+          role: 'customer',
+        })
         setProfileLoadError(true)
         setProfileLoading(false)
         return
@@ -122,7 +126,7 @@ export default function UserNav({ profile }: Props) {
       active = false
       subscription.unsubscribe()
     }
-  }, [])
+  }, [profile])
 
   useEffect(() => {
     const updateUserData = () => {
@@ -291,12 +295,14 @@ export default function UserNav({ profile }: Props) {
                   ESR · {navProfile.restaurant_name || 'Restaurant'}
                 </Link>
               ) : isRestaurantAccount ? (
-                <Link href="/auth/login?role=restaurant&error=suspended" aria-label="Restaurant workspace" className="inline-flex min-h-11 max-w-[30vw] min-w-0 items-center truncate rounded-[10px] bg-[var(--surface-muted)] px-3.5 text-sm font-bold text-[var(--plum)] sm:max-w-64">
-                  Suspended
-                </Link>
+                <div className="flex items-center gap-2">
+                  <Link href="/profile" aria-label="Restaurant workspace suspended; view profile" className="inline-flex min-h-11 max-w-[30vw] min-w-0 items-center truncate rounded-[10px] bg-[var(--surface-muted)] px-3.5 text-sm font-bold text-[var(--plum)] sm:max-w-64">
+                    Suspended
+                  </Link>
+                </div>
               ) : (
                 <Link
-                  href="/user/profile"
+                  href="/profile"
                   aria-label={`Account: ${userName}`}
                   className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--crimson)] px-3 text-sm font-bold text-white hover:bg-[var(--crimson-hover)]"
                 >
@@ -403,17 +409,24 @@ export default function UserNav({ profile }: Props) {
               )}
               {accountLoading && <p role="status" aria-live="polite" className="px-3 py-2 text-sm font-semibold text-[var(--muted)]">Loading account…</p>}
               {!accountLoading && isRestaurantAccount && navProfile?.status !== 'suspended' && (
-                <Link href="/restaurant/overview" onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center justify-center rounded-[10px] bg-[var(--crimson)] px-3 font-bold text-white">
-                  ESR · {navProfile.restaurant_name || 'Restaurant'}
-                </Link>
+                <>
+                  <Link href="/restaurant/overview" onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center justify-center rounded-[10px] bg-[var(--crimson)] px-3 font-bold text-white">
+                    ESR · {navProfile.restaurant_name || 'Restaurant'}
+                  </Link>
+                  <Link href="/profile" onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center justify-center rounded-full border border-[var(--border)] bg-white px-3 font-semibold text-[var(--plum)]">
+                    Profile
+                  </Link>
+                </>
               )}
               {!accountLoading && isRestaurantAccount && navProfile?.status === 'suspended' && (
-                <Link href="/auth/login?role=restaurant&error=suspended" onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center justify-center rounded-[10px] bg-[var(--surface-muted)] px-3 font-bold text-[var(--plum)]">
-                  Account suspended
-                </Link>
+                <>
+                  <Link href="/profile" onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center justify-center rounded-[10px] bg-[var(--surface-muted)] px-3 font-bold text-[var(--plum)]">
+                    Account suspended
+                  </Link>
+                </>
               )}
               {!accountLoading && isCustomerAccount && navProfile && (
-                <Link href="/user/profile" onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center gap-2 rounded-full bg-[var(--crimson)] px-3 font-bold text-white">
+                <Link href="/profile" onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center gap-2 rounded-full bg-[var(--crimson)] px-3 font-bold text-white">
                   <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/20">{firstName.charAt(0).toUpperCase()}</span>
                   {firstName}
                 </Link>

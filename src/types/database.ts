@@ -77,10 +77,21 @@ export type Database = {
           opening_hours: string | null
           price_level: 'LOW' | 'MEDIUM' | 'HIGH' | null
           category_id: string | null
+          category: string | null
+          cuisine: string | null
+          highlights: string | null
+          sentiment: 'positive' | 'mixed' | 'negative' | 'neutral' | null
+          list_tier: 'featured' | 'standard'
           restaurant_type: string | null
           lat: number | null
           lng: number | null
           google_place_id: string | null
+          rating: number | null
+          rating_count: number | null
+          phone: string | null
+          google_maps_url: string | null
+          photos: Json
+          enriched_at: string | null
           source: string | null
           image_url: string | null
           logo_url: string | null

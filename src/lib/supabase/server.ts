@@ -37,16 +37,12 @@ export async function getApiUser(supabase: Awaited<ReturnType<typeof createClien
 // 2. Server-Side Client (Standard / User Context)
 export async function createClient() {
   const accessToken = await extractAccessToken()
-  if (accessToken) {
-    return createSupabaseJsClient<Database>(SUPABASE_URL, SUPABASE_ANON_KEY, {
-      global: { headers: { Authorization: `Bearer ${accessToken}` } },
-      auth: { persistSession: false, autoRefreshToken: false },
-    })
-  }
-
   const cookieStore = await cookies()
 
   return createServerClient<Database>(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    ...(accessToken
+      ? { global: { headers: { Authorization: `Bearer ${accessToken}` } } }
+      : {}),
     cookies: {
       getAll() {
         return cookieStore.getAll()
@@ -166,42 +162,4 @@ export async function handleSupabaseSessionMiddleware(request: NextRequest) {
 
   await supabase.auth.getUser()
   return supabaseResponse
-}
-
-// 6. OAuth & Magic Link Callback Route Handler
-export async function handleAuthCallback(request: Request) {
-  const { searchParams, origin } = new URL(request.url)
-  const code = searchParams.get('code')
-  const next = searchParams.get('next') ?? '/'
-
-  if (code) {
-    const cookieStore = await cookies()
-    const supabase = createServerClient<Database>(
-      SUPABASE_URL,
-      SUPABASE_ANON_KEY,
-      {
-        cookies: {
-          getAll() {
-            return cookieStore.getAll()
-          },
-          setAll(cookiesToSet) {
-            try {
-              cookiesToSet.forEach(({ name, value, options }) =>
-                cookieStore.set(name, value, options)
-              )
-            } catch {
-              // Handled via Middleware
-            }
-          },
-        },
-      }
-    )
-
-    const { error } = await supabase.auth.exchangeCodeForSession(code)
-    if (!error) {
-      return NextResponse.redirect(`${origin}${next}`)
-    }
-  }
-
-  return NextResponse.redirect(`${origin}/auth/login?error=auth_failed`)
 }

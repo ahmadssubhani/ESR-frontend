@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useEffect, useState, type FormEvent } from 'react'
+import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { AlertCircle } from 'lucide-react'
@@ -28,15 +28,84 @@ function LoginForm() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
+  const [authChecking, setAuthChecking] = useState(true)
   const [error, setError] = useState(() => errorParam || '')
   const [status, setStatus] = useState(() => errorParam ? `Error: ${errorParam}` : '')
+  const callbackRedirectStarted = useRef(false)
 
   useEffect(() => {
     if (errorParam) toast.error(errorParam)
   }, [errorParam])
 
+  useEffect(() => {
+    let active = true
+
+    async function redirectAuthenticatedUser() {
+      try {
+        const callbackParams = new URLSearchParams(window.location.search)
+        const hasCallbackCookie = document.cookie.split(';').some((cookie) => {
+          const name = cookie.trim().split('=', 1)[0]
+          return name === OAUTH_ROLE_COOKIE || name === OAUTH_NEXT_COOKIE
+        })
+        const isCallbackRequest =
+          callbackParams.has('code') ||
+          callbackParams.has('token_hash') ||
+          callbackParams.has('state') ||
+          callbackParams.get('type') === 'recovery' ||
+          callbackParams.get('flow') === 'recovery' ||
+          (callbackParams.has('error') && hasCallbackCookie)
+        if (isCallbackRequest) {
+          if (!callbackRedirectStarted.current) {
+            callbackRedirectStarted.current = true
+            const callbackUrl = new URL('/auth/callback', window.location.origin)
+            callbackUrl.search = window.location.search
+            callbackUrl.hash = window.location.hash
+            window.location.replace(callbackUrl.toString())
+          }
+          return
+        }
+
+        const supabase = createClient()
+        const { data: { user }, error: authError } = await supabase.auth.getUser()
+        if (authError && authError.name !== 'AuthSessionMissingError' && authError.status !== 401) {
+          throw authError
+        }
+
+        if (user && !authError) {
+          const { data: profile, error: profileError } = await supabase
+            .from('profiles')
+            .select('role, status')
+            .eq('id', user.id)
+            .maybeSingle()
+          if (profileError) console.error('Could not resolve account role while leaving sign-in:', profileError.message)
+          if (active) {
+            const isRestaurant = profile?.role === 'restaurant' || profile?.role === 'owner' || (!profile && accountType === 'restaurant')
+            router.replace(isRestaurant
+              ? profile?.status === 'suspended' ? '/profile' : '/restaurant/overview'
+              : safeRedirectPath(searchParams.get('next'), '/user/offers'))
+          }
+          return
+        }
+      } catch (sessionError) {
+        if (active) {
+          const message = sessionError instanceof Error ? sessionError.message : 'Could not verify the current session.'
+          setError(message)
+          setStatus(`Error: ${message}`)
+        }
+      } finally {
+        if (active) setAuthChecking(false)
+      }
+    }
+
+    void redirectAuthenticatedUser()
+    return () => {
+      active = false
+    }
+  }, [accountType, router, searchParams])
+
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (callbackRedirectStarted.current) return
     setLoading(true)
     setError('')
     setStatus('')
@@ -44,11 +113,6 @@ function LoginForm() {
     try {
       clearBrowserCookie(RECOVERY_COOKIE)
       const supabase = createClient()
-      const { data: { session }, error: sessionError } = await supabase.auth.getSession()
-      if (sessionError) throw sessionError
-      if (session) {
-        throw new Error('You are already signed in. Sign out before switching account types.')
-      }
 
       const { error: loginError } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
       if (loginError) throw loginError
@@ -89,17 +153,13 @@ function LoginForm() {
   }
 
   async function handleGoogle() {
+    if (callbackRedirectStarted.current) return
     setLoading(true)
     setError('')
     setStatus('')
     try {
       clearBrowserCookie(RECOVERY_COOKIE)
       const supabase = createClient()
-      const { data: { session }, error: sessionError } = await supabase.auth.getSession()
-      if (sessionError) throw sessionError
-      if (session) {
-        throw new Error('You are already signed in. Sign out before switching account types.')
-      }
 
       const nextPath = safeRedirectPath(
         searchParams.get('next'),
@@ -161,10 +221,10 @@ function LoginForm() {
             </div>
             <input id="login-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required className="esr-auth-input min-h-12 w-full rounded-xl px-4 text-base" />
           </div>
-          <button type="submit" disabled={loading} className="esr-primary-button flex min-h-12 w-full items-center justify-center gap-2 px-4 py-3 text-base disabled:cursor-not-allowed disabled:opacity-60">
+          <button type="submit" disabled={loading || authChecking} className="esr-primary-button flex min-h-12 w-full items-center justify-center gap-2 px-4 py-3 text-base disabled:cursor-not-allowed disabled:opacity-60">
             {loading ? <ButtonLoader label="Signing in…" /> : 'Sign in'}
           </button>
-          <p role="status" aria-live="polite" aria-atomic="true" className="min-h-6 text-sm font-medium text-[var(--muted)]">{status}</p>
+          <p role="status" aria-live="polite" aria-atomic="true" className="min-h-6 text-sm font-medium text-[var(--muted)]">{status || (authChecking ? 'Checking your account…' : '')}</p>
         </form>
 
         <div className="flex items-center gap-3" aria-hidden="true">
@@ -172,7 +232,7 @@ function LoginForm() {
           <span className="text-sm font-medium text-[var(--muted)]">or</span>
           <div className="h-px flex-1 bg-[var(--border)]" />
         </div>
-        <button type="button" onClick={() => void handleGoogle()} disabled={loading} className="esr-outline-button flex min-h-12 w-full items-center justify-center gap-3 rounded-xl px-4 py-3 text-base font-semibold disabled:cursor-not-allowed disabled:opacity-60">
+        <button type="button" onClick={() => void handleGoogle()} disabled={loading || authChecking} className="esr-outline-button flex min-h-12 w-full items-center justify-center gap-3 rounded-xl px-4 py-3 text-base font-semibold disabled:cursor-not-allowed disabled:opacity-60">
           {loading ? <ButtonLoader label="Signing in…" /> : 'Continue with Google'}
         </button>
 

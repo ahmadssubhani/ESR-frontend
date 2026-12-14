@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server'
-import { createClient as createSupabaseClient } from '@supabase/supabase-js'
+import { createServerClient } from '@supabase/ssr'
+import { cookies } from 'next/headers'
 import type { Database } from '@/types/database'
 import { createAdminClient, SUPABASE_ANON_KEY, SUPABASE_URL } from '@/lib/supabase/server'
 import { jsonApi } from '@/lib/api/cors'
@@ -63,8 +64,18 @@ export async function POST(request: NextRequest) {
     return jsonApi(request, { error: 'Account registration is temporarily unavailable.' }, { status: 503 })
   }
 
-  const supabase = createSupabaseClient<Database>(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth: { persistSession: false, autoRefreshToken: false },
+  const cookieStore = await cookies()
+  const supabase = createServerClient<Database>(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    cookies: {
+      getAll() {
+        return cookieStore.getAll()
+      },
+      setAll(cookiesToSet) {
+        cookiesToSet.forEach(({ name, value, options }) => {
+          if (name.endsWith('-code-verifier')) cookieStore.set(name, value, options)
+        })
+      },
+    },
   })
   const { data: signupData, error: signupError } = await supabase.auth.signUp({
     email,

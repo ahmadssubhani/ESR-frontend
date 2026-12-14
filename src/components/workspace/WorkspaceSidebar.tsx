@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { ArrowLeft, ChevronDown, ChevronUp } from 'lucide-react'
-import { createClient } from '@/lib/supabase/client'
+import { signOutBrowserUser } from '@/lib/auth/browser-session'
 
 const navigation = [
     { href: '/restaurant/overview', label: 'Overview' },
@@ -24,13 +24,13 @@ export default function WorkspaceSidebar() {
   const title = 'RESTAURANT PORTAL'
 
   async function signOut() {
-    const { error: signOutError } = await createClient().auth.signOut()
-    if (signOutError) {
-      setError('Sign out failed. Please try again.')
-      return
+    try {
+      await signOutBrowserUser()
+      router.replace('/')
+      router.refresh()
+    } catch (signOutError) {
+      setError(signOutError instanceof Error ? signOutError.message : 'Sign out failed. Please try again.')
     }
-    router.replace('/auth/login?role=restaurant')
-    router.refresh()
   }
 
   return (

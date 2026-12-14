@@ -1,12 +1,13 @@
 'use client'
 
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { AlertCircle, MailCheck } from 'lucide-react'
 import AuthPageShell from '@/components/auth/AuthPageShell'
 import { ButtonLoader } from '@/components/ui/loader'
 import { clearBrowserCookie, RECOVERY_COOKIE } from '@/lib/auth/auth-cookies'
+import { signOutBrowserUser } from '@/lib/auth/browser-session'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
 
@@ -14,6 +15,7 @@ type ResetPageState = 'checking' | 'invalid' | 'ready' | 'complete'
 
 export default function ResetPasswordPage() {
   const router = useRouter()
+  const callbackRedirectStarted = useRef(false)
   const [pageState, setPageState] = useState<ResetPageState>('checking')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -26,7 +28,6 @@ export default function ResetPasswordPage() {
   useEffect(() => {
     let active = true
     const supabase = createClient()
-    clearBrowserCookie(RECOVERY_COOKIE)
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (!active) return
@@ -57,20 +58,22 @@ export default function ResetPasswordPage() {
       const tokenHash = searchParams.get('token_hash')
       const otpType = searchParams.get('type')
       const code = searchParams.get('code')
+      if (code || (tokenHash && otpType === 'recovery')) {
+        if (!callbackRedirectStarted.current) {
+          callbackRedirectStarted.current = true
+          const callbackUrl = new URL('/auth/callback', window.location.origin)
+          callbackUrl.search = window.location.search
+          callbackUrl.searchParams.set('flow', 'recovery')
+          window.location.replace(callbackUrl.toString())
+        }
+        return
+      }
+
       const accessToken = hashParams.get('access_token')
       const refreshToken = hashParams.get('refresh_token')
 
       try {
-        if (tokenHash && otpType === 'recovery') {
-          const { error: verifyError } = await supabase.auth.verifyOtp({
-            type: 'recovery',
-            token_hash: tokenHash,
-          })
-          if (verifyError) throw verifyError
-        } else if (code) {
-          const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code)
-          if (exchangeError) throw exchangeError
-        } else if (accessToken && refreshToken) {
+        if (accessToken && refreshToken) {
           const { error: sessionError } = await supabase.auth.setSession({
             access_token: accessToken,
             refresh_token: refreshToken,
@@ -154,9 +157,14 @@ export default function ResetPasswordPage() {
   }
 
   async function handleSignInFresh() {
-    await createClient().auth.signOut().catch(() => undefined)
-    router.replace('/auth/login')
-    router.refresh()
+    try {
+      await signOutBrowserUser()
+      router.replace('/auth/login')
+      router.refresh()
+    } catch (signOutError) {
+      const message = signOutError instanceof Error ? signOutError.message : 'Could not sign out. Please try again.'
+      toast.error(message)
+    }
   }
 
   const title = pageState === 'complete'

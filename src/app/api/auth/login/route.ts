@@ -1,7 +1,5 @@
 import { NextRequest } from 'next/server'
-import { createClient as createSupabaseClient } from '@supabase/supabase-js'
-import type { Database } from '@/types/database'
-import { SUPABASE_ANON_KEY, SUPABASE_URL } from '@/lib/supabase/server'
+import { createClient } from '@/lib/supabase/server'
 import { jsonApi } from '@/lib/api/cors'
 import { activateAccountRole } from '@/lib/auth/activate-role'
 
@@ -21,9 +19,7 @@ export async function POST(request: NextRequest) {
     return jsonApi(request, { error: 'role must be customer or restaurant' }, { status: 400 })
   }
 
-  const supabase = createSupabaseClient<Database>(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  })
+  const supabase = await createClient()
   const { data, error } = await supabase.auth.signInWithPassword({ email, password })
   if (error) {
     return jsonApi(request, { error: error.message }, { status: 401 })

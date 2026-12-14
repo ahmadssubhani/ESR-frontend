@@ -38,51 +38,38 @@ export async function GET(request: NextRequest) {
 
   const { supabase, redirectWithCookies } = await createCallbackSupabaseClient(request)
 
-  if (isPasswordRecovery) {
-    const resetPage = new URL('/auth/reset-password', origin)
-    const requestNewLinkPage = new URL('/auth/forgot-password', origin)
-    if (error) {
+  const resetPage = new URL('/auth/reset-password', origin)
+  const requestNewLinkPage = new URL('/auth/forgot-password', origin)
+  if (error) {
+    if (isPasswordRecovery) {
       console.error('Password recovery callback returned an error:', error, errorDescription)
       return redirectWithCookies(requestNewLinkPage)
     }
-
-    // Without code/token_hash, preserve any client-side #access_token recovery hash on /auth/reset-password.
-    if (!code && !tokenHash) {
-      return redirectWithCookies(resetPage)
-    }
-
-    try {
-      if (tokenHash && otpType === 'recovery') {
-        const { error: verifyError } = await supabase.auth.verifyOtp({
-          type: 'recovery',
-          token_hash: tokenHash,
-        })
-        if (verifyError) {
-          console.error('Password recovery token verification failed:', verifyError.message)
-          return redirectWithCookies(requestNewLinkPage)
-        }
-        return redirectWithCookies(resetPage)
-      }
-
-      if (code) {
-        const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code)
-        if (exchangeError) {
-          console.error('Password recovery code exchange failed:', exchangeError.message)
-          return redirectWithCookies(requestNewLinkPage)
-        }
-        return redirectWithCookies(resetPage)
-      }
-    } catch (callbackError) {
-      console.error('Could not complete the password recovery callback:', callbackError)
-      return redirectWithCookies(requestNewLinkPage)
-    }
-  }
-
-  if (error) {
     console.error('OAuth error:', error, errorDescription)
     return redirectWithCookies(
       `${origin}/auth/login?role=${accountRole}&error=${encodeURIComponent(errorDescription || error)}`
     )
+  }
+
+  if (isPasswordRecovery && !code && !tokenHash) {
+    return redirectWithCookies(resetPage)
+  }
+
+  if (isPasswordRecovery && tokenHash && otpType === 'recovery') {
+    try {
+      const { error: verifyError } = await supabase.auth.verifyOtp({
+        type: 'recovery',
+        token_hash: tokenHash,
+      })
+      if (verifyError) {
+        console.error('Password recovery token verification failed:', verifyError.message)
+        return redirectWithCookies(requestNewLinkPage)
+      }
+      return redirectWithCookies(resetPage)
+    } catch (callbackError) {
+      console.error('Could not complete the password recovery callback:', callbackError)
+      return redirectWithCookies(requestNewLinkPage)
+    }
   }
 
   if (code) {
@@ -90,10 +77,18 @@ export async function GET(request: NextRequest) {
       const { data, error: exchangeError } = await supabase.auth.exchangeCodeForSession(code)
 
       if (exchangeError) {
+        if (isPasswordRecovery) {
+          console.error('Password recovery code exchange failed:', exchangeError.message)
+          return redirectWithCookies(requestNewLinkPage)
+        }
         console.error('Exchange error:', exchangeError)
         return redirectWithCookies(
           `${origin}/auth/login?role=${accountRole}&error=${encodeURIComponent(exchangeError.message)}`
         )
+      }
+
+      if (isPasswordRecovery) {
+        return redirectWithCookies(resetPage)
       }
 
       if (data.user) {
@@ -127,11 +122,16 @@ export async function GET(request: NextRequest) {
       }
       return redirectWithCookies(`${origin}${destination}`)
     } catch (err) {
-      console.error('Callback error:', err)
+      console.error(isPasswordRecovery ? 'Could not complete the password recovery callback:' : 'Callback error:', err)
+      if (isPasswordRecovery) return redirectWithCookies(requestNewLinkPage)
       return redirectWithCookies(
         `${origin}/auth/login?role=${accountRole}&error=Authentication failed`
       )
     }
+  }
+
+  if (isPasswordRecovery) {
+    return redirectWithCookies(resetPage)
   }
 
   // Fallback to /auth/login (not /) so any implicit #type=recovery hash is intercepted instead of hitting /auth/signup.

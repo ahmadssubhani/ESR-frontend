@@ -6,9 +6,9 @@ import { useRouter } from 'next/navigation'
 import { AlertCircle, ArrowRight } from 'lucide-react'
 import { toast } from 'sonner'
 import { ButtonLoader } from '@/components/ui/loader'
-import { createClient } from '@/lib/supabase/client'
 import { endDemoSession, getDemoRole, subscribeToDemoRole } from '@/lib/demo-session'
 import { isProfileGender, PROFILE_GENDER_OPTIONS } from '@/lib/profile-gender'
+import { signOutBrowserUser } from '@/lib/auth/browser-session'
 import type { ProfileGender, Review, UserCoupon } from '@/types/database'
 
 type Related<T> = T | T[] | null
@@ -41,9 +41,10 @@ interface ProfileProps {
   reviews: ProfileReview[]
   redemptions: ProfileRedemption[]
   demoMode?: boolean
+  showDiningActivity?: boolean
 }
 
-export default function ProfileClient({ profile, reviews, redemptions, demoMode = false }: ProfileProps) {
+export default function ProfileClient({ profile, reviews, redemptions, demoMode = false, showDiningActivity = true }: ProfileProps) {
   const router = useRouter()
   const demoRole = useSyncExternalStore(subscribeToDemoRole, getDemoRole, () => null)
   const [fullName, setFullName] = useState(profile?.full_name || '')
@@ -68,15 +69,16 @@ export default function ProfileClient({ profile, reviews, redemptions, demoMode 
       if (demoMode) {
         endDemoSession()
       } else {
-        const { error } = await createClient().auth.signOut()
-        if (error) throw error
+        await signOutBrowserUser()
       }
 
-      localStorage.removeItem('user_name')
-      localStorage.removeItem('user_phone')
-      localStorage.removeItem('user_avatar')
-      window.dispatchEvent(new Event('user-avatar-changed'))
-      router.replace('/user/offers')
+      if (demoMode) {
+        localStorage.removeItem('user_name')
+        localStorage.removeItem('user_phone')
+        localStorage.removeItem('user_avatar')
+        window.dispatchEvent(new Event('user-avatar-changed'))
+      }
+      router.replace('/')
       router.refresh()
     } catch (error) {
       isSignOutNavigation.current = false
@@ -138,7 +140,11 @@ export default function ProfileClient({ profile, reviews, redemptions, demoMode 
     )
   }
 
-  const roleLabel = profile?.role === 'customer' || demoMode ? 'user' : profile?.role || 'user'
+  const roleLabel = demoMode || profile?.role === 'customer' || profile?.role === 'diner'
+    ? 'Customer'
+    : profile?.role === 'restaurant' || profile?.role === 'owner'
+      ? 'Restaurant owner'
+      : profile?.role || 'Customer'
 
   return (
     <div className="min-h-[calc(100vh-8rem)] bg-[var(--background)] px-4 pb-12 pt-12 sm:px-6 sm:pt-16">
@@ -258,7 +264,7 @@ export default function ProfileClient({ profile, reviews, redemptions, demoMode 
           </form>
         </section>
 
-        <section aria-labelledby="dining-activity-heading" className="esr-card mt-4 p-6 sm:px-6 sm:py-10">
+        {showDiningActivity && <section aria-labelledby="dining-activity-heading" className="esr-card mt-4 p-6 sm:px-6 sm:py-10">
           <h2 id="dining-activity-heading" className="esr-serif text-2xl font-semibold text-[var(--plum)]">
             Your dining activity
           </h2>
@@ -285,7 +291,7 @@ export default function ProfileClient({ profile, reviews, redemptions, demoMode 
               Saved offers <ArrowRight aria-hidden="true" size={15} />
             </Link>
           </div>
-        </section>
+        </section>}
       </div>
     </div>
   )
