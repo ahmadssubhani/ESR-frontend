@@ -118,12 +118,18 @@
       }
     }
   },
-  "GET /api/restaurants/nearby": {
-    "summary": "Nearby restaurants and offers",
+  "GET /api/restaurants/search": {
+    "summary": "Search restaurants",
+    "description": "Search the restaurant catalog and nearby places by city or coordinates. Provide either a city slug or both latitude and longitude.",
     "parameters": [
-      { "name": "lat", "in": "query", "required": true, "schema": { "type": "number" } },
-      { "name": "lng", "in": "query", "required": true, "schema": { "type": "number" } },
-      { "name": "mode", "in": "query", "schema": { "type": "string", "default": "nearby" } }
+      { "name": "city", "in": "query", "description": "City slug for city search.", "schema": { "type": "string" } },
+      { "name": "area", "in": "query", "description": "Optional area within the city.", "schema": { "type": "string" } },
+      { "name": "lat", "in": "query", "description": "Latitude for near-me search.", "schema": { "type": "number" } },
+      { "name": "lng", "in": "query", "description": "Longitude for near-me search.", "schema": { "type": "number" } },
+      { "name": "radius", "in": "query", "description": "Near-me radius in metres (100–5000).", "schema": { "type": "integer", "minimum": 100, "maximum": 5000, "default": 500 } },
+      { "name": "category", "in": "query", "description": "Optional food category slug.", "schema": { "type": "string" } },
+      { "name": "q", "in": "query", "description": "Optional restaurant, cuisine, or dish search text.", "schema": { "type": "string", "maxLength": 60 } },
+      { "name": "pageToken", "in": "query", "description": "Pagination token from the previous response.", "schema": { "type": "string" } }
     ]
   },
   "GET /api/offers": {

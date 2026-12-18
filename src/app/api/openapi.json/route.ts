@@ -145,6 +145,8 @@ function buildSpec(origin: string): Json {
     '/api/admin/discount-availed',
     '/api/feed/stories',
     '/api/tags',
+    '/api/restaurants/nearby',
+    '/api/restaurants/photo',
   ]
   for (const p of Object.keys(P)) {
     if (hiddenPrefixes.some((h) => p === h || p.startsWith(h + '/'))) delete P[p]

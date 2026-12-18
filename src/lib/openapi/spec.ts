@@ -296,28 +296,21 @@ export const openApiDocument = {
     },
     '/api/restaurants/featured': { ...op('Featured restaurants', { method: 'GET', tags: ['Restaurants'], security: publicSec }) },
     '/api/restaurants/top-rated': { ...op('Top rated restaurants', { method: 'GET', tags: ['Restaurants'], security: publicSec }) },
-    '/api/restaurants/nearby': {
-      ...op('Nearby restaurants & offers', {
+    '/api/restaurants/search': {
+      ...op('Search restaurants', {
         method: 'GET',
         tags: ['Restaurants'],
         security: publicSec,
         parameters: [
-          { name: 'lat', in: 'query', required: true, schema: { type: 'number' } },
-          { name: 'lng', in: 'query', required: true, schema: { type: 'number' } },
-          { name: 'mode', in: 'query', schema: { type: 'string', default: 'nearby' } },
+          { name: 'city', in: 'query', schema: { type: 'string' }, description: 'City slug for city search.' },
+          { name: 'area', in: 'query', schema: { type: 'string' }, description: 'Optional area within the city.' },
+          { name: 'lat', in: 'query', schema: { type: 'number' }, description: 'Latitude for near-me search.' },
+          { name: 'lng', in: 'query', schema: { type: 'number' }, description: 'Longitude for near-me search.' },
+          { name: 'radius', in: 'query', schema: { type: 'integer', minimum: 100, maximum: 5000, default: 500 }, description: 'Near-me radius in metres.' },
+          { name: 'category', in: 'query', schema: { type: 'string' }, description: 'Optional food category slug.' },
+          { name: 'q', in: 'query', schema: { type: 'string', maxLength: 60 }, description: 'Optional restaurant, cuisine, or dish search text.' },
+          { name: 'pageToken', in: 'query', schema: { type: 'string' }, description: 'Pagination token from the previous response.' },
         ],
-        responses: {
-          '200': { description: 'Nearby payload', content: { 'application/json': { schema: json } } },
-          '400': { description: 'Missing lat/lng', content: { 'application/json': { schema: err } } },
-        },
-      }),
-    },
-    '/api/restaurants/photo': {
-      ...op('Restaurant photo proxy', {
-        method: 'GET',
-        tags: ['Restaurants'],
-        security: publicSec,
-        parameters: [{ name: 'name', in: 'query', schema: { type: 'string' } }],
       }),
     },
     '/api/restaurants/{id}': {

@@ -26,6 +26,10 @@ const CHECK_ONLY = args.has('--check')
 const NO_PATCH = args.has('--no-patch')
 
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
+const DOCS_HIDDEN_PATHS = new Set([
+  '/api/restaurants/nearby',
+  '/api/restaurants/photo',
+])
 const JSON_SCHEMA = { type: 'object', additionalProperties: true }
 const ERR_SCHEMA = { type: 'object', properties: { error: { type: 'string' } } }
 const BEARER = [{ bearerAuth: [] }]
@@ -200,6 +204,7 @@ function buildOpenApiDocument(nextRoutes) {
   const paths = {}
 
   for (const r of nextRoutes) {
+    if (DOCS_HIDDEN_PATHS.has(r.openApiPath)) continue
     if (r.openApiPath === '/api/openapi.json') {
       paths[r.openApiPath] = {
         ...buildOperation(r.openApiPath, 'GET', { usesAuth: false }),
