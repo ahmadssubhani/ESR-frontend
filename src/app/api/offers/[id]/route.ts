@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { createClient, createAdminClient , getApiUser } from '@/lib/supabase/server'
+import { sendOfferNotification } from '@/lib/push/send-offer-notification'
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -95,6 +96,15 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     .single()
 
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+  if (details.status === 'active') {
+    after(async () => {
+      try {
+        await sendOfferNotification(id)
+      } catch (notificationError) {
+        console.error(`Could not send notifications for offer ${id}:`, notificationError)
+      }
+    })
+  }
   return NextResponse.json(data)
 }
 

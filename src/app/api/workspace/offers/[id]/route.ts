@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { createAdminClient, createClient, getApiUser } from '@/lib/supabase/server'
+import { sendOfferNotification } from '@/lib/push/send-offer-notification'
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -44,6 +45,15 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     status: data.status === 'paused' ? 'paused' : 'active',
   }).eq('id', id)
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+  if (data.status !== 'paused') {
+    after(async () => {
+      try {
+        await sendOfferNotification(id)
+      } catch (notificationError) {
+        console.error(`Could not send notifications for offer ${id}:`, notificationError)
+      }
+    })
+  }
   return NextResponse.json({ message: 'Offer updated.' })
 }
 
@@ -65,5 +75,14 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   if (offer.restaurant_id !== profile.restaurant_id) return NextResponse.json({ error: 'You can only manage your own offers.' }, { status: 403 })
   const { error } = await admin.from('offers').update({ status }).eq('id', id)
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+  if (status === 'active') {
+    after(async () => {
+      try {
+        await sendOfferNotification(id)
+      } catch (notificationError) {
+        console.error(`Could not send notifications for offer ${id}:`, notificationError)
+      }
+    })
+  }
   return NextResponse.json({ message: 'Offer status updated.' })
 }

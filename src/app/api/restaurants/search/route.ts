@@ -74,6 +74,7 @@ type CatalogRow = {
   category_names: string[] | null
   lat: number | null
   lng: number | null
+  geoapify_place_id: string | null
   cover_url: string | null
   tags: string[] | null
   offers: OfferRow[] | null
@@ -116,6 +117,7 @@ type SearchResult = {
 const PAGE_SIZE = 100
 const MAX_OFFSET = 900 // if Geoapify rejects large offsets, set this back to 400
 const MAX_PAGES = 3 // parallel Geoapify requests when a keyword filter is active
+const MAX_NEARBY_PAGES = 5 // cap when fetching all places in a 500m circle
 const AREA_RADIUS_M = 3000 // used only for geocoded (unlisted) areas
 const DEFAULT_NEAR_RADIUS_M = 500
 const GEO_TIMEOUT_MS = 8000
@@ -237,13 +239,16 @@ async function loadCatalog(
     let query = supabase
       .from('restaurants')
       .select(
-        'id, name, address, city, area, category_names, lat, lng, cover_url, tags, offers(id, name, description, original_price, discounted_price, image_url, valid_from, valid_till, minimum_bill, maximum_saving, approval_status, is_redeemable, is_bumper, status, created_at, updated_at)'
+        'id, name, address, city, area, category_names, lat, lng, geoapify_place_id, cover_url, tags, offers(id, name, description, original_price, discounted_price, image_url, valid_from, valid_till, minimum_bill, maximum_saving, approval_status, is_redeemable, is_bumper, status, created_at, updated_at)'
       )
       .eq('is_active', true)
+      .or('needs_review.is.null,needs_review.eq.false')
     if (cityName) {
       query = query.ilike('city', cityName)
     } else {
       query = query
+        .not('lat', 'is', null)
+        .not('lng', 'is', null)
         .gte('lat', box.minLat)
         .lte('lat', box.maxLat)
         .gte('lng', box.minLng)
@@ -263,8 +268,10 @@ async function loadCatalog(
 }
 
 function matchCatalog(id: string, name: string, lat: number, lng: number, catalog: CatalogRow[]) {
-  const tagged = catalog.find((r) => (r.tags || []).includes(placeIdTag(id)))
-  if (tagged) return tagged
+  const byPlaceId = catalog.find(
+    (r) => r.geoapify_place_id === id || (r.tags || []).includes(placeIdTag(id))
+  )
+  if (byPlaceId) return byPlaceId
   const target = normalizeRestaurantName(name)
   return catalog.find(
     (r) =>
@@ -305,36 +312,70 @@ async function fetchKept(
   centre: { lat: number; lng: number },
   radiusM: number,
   startOffset: number,
-  keywords?: string[]
+  keywords?: string[],
+  fetchAllNearby = false
 ): Promise<{ kept: GeoFeature[]; nextOffset: number | null } | { error: number }> {
-  const pages = keywords ? MAX_PAGES : 1
-  const offsets: number[] = []
-  for (let i = 0, o = startOffset; i < pages && o <= MAX_OFFSET; i++, o += PAGE_SIZE) offsets.push(o)
-
   const urlFor = (offset: number) =>
     `https://api.geoapify.com/v2/places` +
     `?categories=${categories.join(',')}` +
     `&filter=circle:${centre.lng},${centre.lat},${radiusM}` +
     `&bias=proximity:${centre.lng},${centre.lat}` +
-    `&limit=${PAGE_SIZE}&offset=${offset}` +
+    `&limit=${PAGE_SIZE}&offset=${offset}&lang=en` +
     `&apiKey=${encodeURIComponent(key)}`
 
-  const settled = await Promise.all(
-    offsets.map(async (offset) => {
-      try {
-        const res = await fetch(urlFor(offset), { signal: AbortSignal.timeout(GEO_TIMEOUT_MS) })
-        if (!res.ok) {
-          const detail = await res.text().catch(() => '')
-          console.error('Geoapify places failed', res.status, detail.slice(0, 300))
-          return { offset, status: res.status, features: null as GeoFeature[] | null }
-        }
-        const features = ((await res.json()) as { features?: GeoFeature[] }).features || []
-        return { offset, status: 200, features }
-      } catch {
-        return { offset, status: 502, features: null as GeoFeature[] | null }
+  const fetchPage = async (offset: number) => {
+    try {
+      const res = await fetch(urlFor(offset), { signal: AbortSignal.timeout(GEO_TIMEOUT_MS) })
+      if (!res.ok) {
+        const detail = await res.text().catch(() => '')
+        console.error('Geoapify places failed', res.status, detail.slice(0, 300))
+        return { offset, status: res.status, features: null as GeoFeature[] | null }
       }
-    })
-  )
+      const features = ((await res.json()) as { features?: GeoFeature[] }).features || []
+      return { offset, status: 200, features }
+    } catch {
+      return { offset, status: 502, features: null as GeoFeature[] | null }
+    }
+  }
+
+  // In near-me 500m mode from offset 0, fetch page 0 first; only request extra pages if page 0 is full.
+  if (fetchAllNearby && startOffset === 0) {
+    const first = await fetchPage(0)
+    if (!first.features) return { error: first.status }
+    const kept: GeoFeature[] = [
+      ...(keywords ? first.features.filter((f) => matchesKeywords(f, keywords)) : first.features),
+    ]
+    if (first.features.length < PAGE_SIZE) {
+      return { kept, nextOffset: null }
+    }
+
+    const extraOffsets: number[] = []
+    for (let i = 1, o = PAGE_SIZE; i < MAX_NEARBY_PAGES && o <= MAX_OFFSET; i++, o += PAGE_SIZE) {
+      extraOffsets.push(o)
+    }
+    const extraSettled = await Promise.all(extraOffsets.map((o) => fetchPage(o)))
+    let nextOffset: number | null = PAGE_SIZE
+    for (const s of extraSettled) {
+      if (!s.features) {
+        nextOffset = s.offset
+        break
+      }
+      kept.push(...(keywords ? s.features.filter((f) => matchesKeywords(f, keywords)) : s.features))
+      if (s.features.length < PAGE_SIZE) {
+        nextOffset = null
+        break
+      }
+      nextOffset = s.offset + PAGE_SIZE
+    }
+    if (nextOffset !== null && nextOffset > MAX_OFFSET) nextOffset = null
+    return { kept, nextOffset }
+  }
+
+  const pages = keywords ? MAX_PAGES : 1
+  const offsets: number[] = []
+  for (let i = 0, o = startOffset; i < pages && o <= MAX_OFFSET; i++, o += PAGE_SIZE) offsets.push(o)
+
+  const settled = await Promise.all(offsets.map((o) => fetchPage(o)))
 
   const kept: GeoFeature[] = []
   let nextOffset: number | null = null
@@ -359,7 +400,7 @@ async function fetchKept(
 export async function GET(request: NextRequest) {
   const key = process.env.GEOAPIFY_API_KEY
   if (!key) {
-    return NextResponse.json({ error: 'GEOAPIFY_API_KEY is not configured' }, { status: 503 })
+return NextResponse.json({ error: 'GEOAPIFY_API_KEY is not configured' }, { status: 503 })
   }
 
   const sp = request.nextUrl.searchParams
@@ -379,7 +420,7 @@ export async function GET(request: NextRequest) {
     const lat = Number(latParam)
     const lng = Number(lngParam)
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-      return NextResponse.json({ error: 'Invalid latitude or longitude' }, { status: 400 })
+  return NextResponse.json({ error: 'Invalid latitude or longitude' }, { status: 400 })
     }
     const radiusParam = Number(sp.get('radius') || DEFAULT_NEAR_RADIUS_M)
     radiusM = Number.isFinite(radiusParam)
@@ -390,7 +431,7 @@ export async function GET(request: NextRequest) {
     // City mode.
     const city = getCity(sp.get('city'))
     if (!city) {
-      return NextResponse.json({ error: 'Unknown or missing city' }, { status: 400 })
+  return NextResponse.json({ error: 'Unknown or missing city' }, { status: 400 })
     }
     citySlug = city.slug
     cityName = city.name
@@ -422,11 +463,11 @@ export async function GET(request: NextRequest) {
 
   const runGeo = async () => {
     if (fast) {
-      const r = await fetchKept(key, fast, centre, radiusM, offset)
+      const r = await fetchKept(key, fast, centre, radiusM, offset, undefined, hasCoords)
       // Only a rejected category list (400) falls through to the slower broad search.
       if (!('error' in r && r.error === 400)) return r
     }
-    return fetchKept(key, geoCategories, centre, radiusM, offset, keywords)
+    return fetchKept(key, geoCategories, centre, radiusM, offset, keywords, hasCoords)
   }
 
   const [out, catalogOrNull] = await Promise.all([
@@ -441,7 +482,7 @@ export async function GET(request: NextRequest) {
   ])
 
   if ('error' in out) {
-    return NextResponse.json(
+return NextResponse.json(
       { error: 'Restaurant search is unavailable right now' },
       { status: out.error === 429 ? 429 : 502 }
     )
@@ -456,16 +497,19 @@ export async function GET(request: NextRequest) {
     const p = f.properties || {}
     const lat = p.lat
     const lng = p.lon
+    if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return []
+    }
+
     const rawName = p.datasource?.raw?.['name:en']
     const rawBrand = p.datasource?.raw?.brand
     const name =
       (typeof rawName === 'string' && rawName.trim()) ||
-      p.name ||
+      (typeof p.name === 'string' && p.name.trim()) ||
       (typeof rawBrand === 'string' && rawBrand.trim()) ||
-      p.address_line1 ||
-      p.address_line2 ||
+      (typeof p.address_line1 === 'string' && p.address_line1.trim()) ||
+      (typeof p.address_line2 === 'string' && p.address_line2.trim()) ||
       'Restaurant'
-    if (typeof lat !== 'number' || typeof lng !== 'number') return []
 
     const exactDistanceM = hasCoords ? distanceMeters(centre.lat, centre.lng, lat, lng) : undefined
     if (exactDistanceM !== undefined && exactDistanceM > radiusM) return []
@@ -544,13 +588,13 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  // Partners with real offers first, then other partners, then closest first (near-me mode).
-  // The sort is stable, so city results otherwise keep Geoapify's proximity order.
-  results.sort(
-    (a, b) =>
-      Number(Boolean(b.offer)) - Number(Boolean(a.offer)) ||
-      Number(Boolean(b.restaurantId)) - Number(Boolean(a.restaurantId)) ||
-      (a.distanceM ?? 0) - (b.distanceM ?? 0)
+  // In near-me mode sort strictly ascending by distance; in city mode keep partner offers first.
+  results.sort((a, b) =>
+    hasCoords
+      ? (a.distanceM ?? 0) - (b.distanceM ?? 0)
+      : Number(Boolean(b.offer)) - Number(Boolean(a.offer)) ||
+        Number(Boolean(b.restaurantId)) - Number(Boolean(a.restaurantId)) ||
+        (a.distanceM ?? 0) - (b.distanceM ?? 0)
   )
 
   return NextResponse.json(

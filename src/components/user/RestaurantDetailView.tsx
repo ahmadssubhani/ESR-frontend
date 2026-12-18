@@ -192,6 +192,9 @@ export default function RestaurantDetailView({
   const [visibleReviewCount, setVisibleReviewCount] = useState(6)
   const [reviewSortAnnouncement, setReviewSortAnnouncement] = useState('')
   const [reviewsError, setReviewsError] = useState('')
+  const [isFollowing, setIsFollowing] = useState(false)
+  const [isLoadingFollow, setIsLoadingFollow] = useState(false)
+  const [followError, setFollowError] = useState('')
   const headingRef = useRef<HTMLHeadingElement>(null)
   const panelRefs = useRef(new Map<string, HTMLDivElement>())
   const restaurantKey = restaurant.id
@@ -217,6 +220,26 @@ export default function RestaurantDetailView({
   useEffect(() => {
     headingRef.current?.focus()
   }, [restaurant.id])
+
+  useEffect(() => {
+    if (demoMode || !userId || !isUuid(restaurant.id)) return
+    let active = true
+    fetch(`/api/restaurants/${encodeURIComponent(restaurant.id)}/follow`)
+      .then(async (response) => {
+        const result = await response.json()
+        if (!response.ok) throw new Error(result.error || 'Could not load follow status.')
+        if (active) setIsFollowing(result.following === true)
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          console.error('Could not load restaurant follow status:', error)
+          setFollowError(error instanceof Error ? error.message : 'Could not load follow status.')
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [demoMode, restaurant.id, userId])
 
   useEffect(() => {
     if (!expandedOfferId) return
@@ -280,6 +303,32 @@ export default function RestaurantDetailView({
     const next = saved ? ids.filter((id) => id !== restaurantKey) : Array.from(new Set([...ids, restaurantKey]))
     localStorage.setItem('esr_saved_restaurants', JSON.stringify(next))
     window.dispatchEvent(new Event('esr-saved-restaurants-updated'))
+  }
+
+  async function toggleRestaurantFollow() {
+    if (!userId) {
+      window.location.assign(`/auth/login?next=${encodeURIComponent(window.location.pathname)}`)
+      return
+    }
+    setIsLoadingFollow(true)
+    setFollowError('')
+    try {
+      const response = await fetch(`/api/restaurants/${encodeURIComponent(restaurantKey)}/follow`, {
+        method: isFollowing ? 'DELETE' : 'POST',
+      })
+      const result = await response.json().catch(() => ({}))
+      if (response.status === 401) {
+        window.location.assign(`/auth/login?next=${encodeURIComponent(window.location.pathname)}`)
+        return
+      }
+      if (!response.ok) throw new Error(result.error || 'Could not update restaurant follow status.')
+      setIsFollowing(result.following === true)
+    } catch (error) {
+      console.error('Could not update restaurant follow status:', error)
+      setFollowError(error instanceof Error ? error.message : 'Could not update restaurant follow status.')
+    } finally {
+      setIsLoadingFollow(false)
+    }
   }
 
   async function claimVoucher(offer: Offer) {
@@ -465,6 +514,20 @@ export default function RestaurantDetailView({
             <Heart aria-hidden="true" size={18} className={saved ? 'fill-[var(--crimson)] text-[var(--crimson)]' : ''} />
             {saved ? 'Saved' : '♡ Save restaurant'}
           </button>
+          {!demoMode && isUuid(restaurant.id) && (
+            <div>
+              <button
+                type="button"
+                aria-pressed={isFollowing}
+                onClick={() => void toggleRestaurantFollow()}
+                disabled={isLoadingFollow}
+                className="ml-2 inline-flex min-h-11 items-center justify-center rounded-xl border border-[var(--border)] bg-white px-4 py-2 text-sm font-semibold text-[var(--plum)] transition-colors hover:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isLoadingFollow ? 'Updating…' : isFollowing ? 'Unfollow' : 'Follow'}
+              </button>
+              {followError && <p role="alert" className="mt-2 text-sm text-[var(--crimson)]">{followError}</p>}
+            </div>
+          )}
         </div>
         <div className="relative order-1 aspect-[4/3] overflow-hidden rounded-[48px_20px_20px_20px] bg-[var(--surface-muted)] lg:order-2">
           {image ? (

@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { requireUser } from '@/lib/auth/require-user'
 import { ensureUserProfile } from '@/lib/ensure-profile'
+import PushNotifications from '@/components/user/PushNotifications'
 
 export default async function UserLayout({ children }: { children: React.ReactNode }) {
   const supabase = await createClient()
@@ -23,6 +24,7 @@ export default async function UserLayout({ children }: { children: React.ReactNo
 
   return (
     <div className="min-h-screen bg-[var(--background)]">
+      <PushNotifications mode="banner" />
       <main className="mx-auto max-w-7xl px-4 py-6 pb-24 sm:px-6 sm:py-8 sm:pb-8">{children}</main>
       {/* Mobile bottom tabs */}
       <nav aria-label="Account navigation" className="fixed bottom-0 left-0 right-0 z-40 border-t border-[var(--border)] bg-white sm:hidden">

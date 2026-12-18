@@ -92,7 +92,12 @@ export type Category = {
   keywords?: string[]
 }
 
-const FOOD = ['catering']
+const FOOD = [
+  'catering',
+  'commercial.food_and_drink.bakery',
+  'commercial.food_and_drink.ice_cream',
+  'commercial.food_and_drink.coffee_and_tea',
+]
 
 export const CATEGORIES: Category[] = [
   { slug: 'burger', label: 'Burgers', geo: FOOD, keywords: ['burger'] },

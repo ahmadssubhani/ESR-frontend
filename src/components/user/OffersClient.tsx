@@ -172,6 +172,8 @@ function searchResultToOffer(
     approval_status: true,
     is_bumper: false,
     is_redeemable: true,
+    notified_at: null,
+    ending_soon_notified_at: null,
     created_at: searchOffer.created_at,
     updated_at: searchOffer.updated_at,
     restaurants: restaurant,
@@ -183,7 +185,7 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
   const router = useRouter()
   const tabParam = searchParams.get('tab')
 
-  const [location, setLocation] = useState<{ lat: number; lng: number } | null>(null)
+  const [location, setLocation] = useState<{ lat: number; lng: number; accuracy?: number } | null>(null)
   const [locationStatus, setLocationStatus] = useState<'locating' | 'available' | 'error'>('locating')
   const [locationError, setLocationError] = useState<string | null>(null)
   const [locationAttempt, setLocationAttempt] = useState(0)
@@ -263,9 +265,18 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
     let receivedPosition = false
     const watchId = navigator.geolocation.watchPosition(
       (position) => {
-        const next = { lat: position.coords.latitude, lng: position.coords.longitude }
+        const next = {
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+          accuracy: position.coords.accuracy,
+        }
         setLocation((current) => {
-          if (current && distanceMeters(current.lat, current.lng, next.lat, next.lng) < 50) return current
+          if (!current) return next
+          const curAcc = current.accuracy ?? Number.POSITIVE_INFINITY
+          const nextAcc = next.accuracy ?? Number.POSITIVE_INFINITY
+          if (curAcc <= 150 && nextAcc > 500) return current
+          if (nextAcc <= 150 && nextAcc < curAcc * 0.8) return next
+          if (distanceMeters(current.lat, current.lng, next.lat, next.lng) < 50) return current
           return next
         })
         receivedPosition = true
@@ -282,7 +293,7 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
         }
         if (!receivedPosition) setLocationStatus('error')
       },
-      { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 }
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
     )
 
     return () => navigator.geolocation.clearWatch(watchId)
@@ -813,8 +824,10 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
               ? `Showing restaurants in ${selectedCityName}.`
               : location
                 ? locationError || (locationStatus === 'locating'
-                ? 'Updating your live location…'
-                : 'Using your live location · showing restaurants within 500 m')
+                  ? 'Updating your live location…'
+                  : location.accuracy != null && location.accuracy > 300
+                    ? `Approximate browser location (±${Math.round(location.accuracy)} m) · showing restaurants within 500 m of reported point`
+                    : 'Using your live location · showing restaurants within 500 m')
                 : 'Allow location access or choose a city to find restaurants.'}
           </p>
 

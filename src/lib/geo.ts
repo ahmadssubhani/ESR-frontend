@@ -1,5 +1,5 @@
-/** Website nearby list radius. Admin catalog sync uses a slightly wider ring. */
-export const WEBSITE_NEARBY_RADIUS_M = 250
+/** Website nearby list radius. Admin catalog sync uses the same 500 m radius. */
+export const WEBSITE_NEARBY_RADIUS_M = 500
 export const ADMIN_SYNC_RADIUS_M = 500
 export const TOP_RESTAURANTS_RADIUS_M = 15000
 export const MATCH_RADIUS_M = 80

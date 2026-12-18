@@ -141,10 +141,12 @@ export type Database = {
           approval_status: boolean
           is_bumper: boolean
           is_redeemable: boolean
+          notified_at: string | null
+          ending_soon_notified_at: string | null
           created_at: string
           updated_at: string
         }
-        Insert: Omit<Database['public']['Tables']['offers']['Row'], 'id' | 'created_at' | 'updated_at' | 'discount_percent' | 'minimum_bill' | 'maximum_saving' | 'status'> & {
+        Insert: Omit<Database['public']['Tables']['offers']['Row'], 'id' | 'created_at' | 'updated_at' | 'discount_percent' | 'minimum_bill' | 'maximum_saving' | 'status' | 'notified_at' | 'ending_soon_notified_at'> & {
           id?: string
           created_at?: string
           updated_at?: string
@@ -152,6 +154,8 @@ export type Database = {
           minimum_bill?: number | null
           maximum_saving?: number | null
           status?: 'active' | 'paused'
+          notified_at?: string | null
+          ending_soon_notified_at?: string | null
         }
         Update: Partial<Database['public']['Tables']['offers']['Row']>
         Relationships: [
@@ -163,6 +167,40 @@ export type Database = {
             referencedColumns: ['id']
           },
         ]
+      }
+      push_subscriptions: {
+        Row: {
+          id: string
+          user_id: string
+          endpoint: string
+          p256dh: string
+          auth: string
+          user_agent: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          endpoint: string
+          p256dh: string
+          auth: string
+          user_agent?: string | null
+          created_at?: string
+        }
+        Update: Partial<Database['public']['Tables']['push_subscriptions']['Row']>
+        Relationships: []
+      }
+      restaurant_follows: {
+        Row: { user_id: string; restaurant_id: string; created_at: string }
+        Insert: { user_id: string; restaurant_id: string; created_at?: string }
+        Update: never
+        Relationships: []
+      }
+      notification_settings: {
+        Row: { user_id: string; offers_enabled: boolean }
+        Insert: { user_id: string; offers_enabled?: boolean }
+        Update: Partial<Database['public']['Tables']['notification_settings']['Row']>
+        Relationships: []
       }
       coupons: {
         Row: {

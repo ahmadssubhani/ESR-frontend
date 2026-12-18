@@ -12,6 +12,7 @@ import { isProfileGender, PROFILE_GENDER_OPTIONS } from '@/lib/profile-gender'
 import { signOutBrowserUser } from '@/lib/auth/browser-session'
 import { createClient } from '@/lib/supabase/client'
 import type { ProfileGender, Review, UserCoupon } from '@/types/database'
+import PushNotifications from '@/components/user/PushNotifications'
 
 type Related<T> = T | T[] | null
 
@@ -425,6 +426,8 @@ export default function ProfileClient({ profile, reviews, redemptions, demoMode 
             </div>
           </form>
         </section>
+
+        {!demoMode && <PushNotifications mode="settings" />}
 
         {showDiningActivity && <section aria-labelledby="dining-activity-heading" className="esr-card mt-4 p-6 sm:px-6 sm:py-10">
           <h2 id="dining-activity-heading" className="esr-serif text-2xl font-semibold text-[var(--plum)]">

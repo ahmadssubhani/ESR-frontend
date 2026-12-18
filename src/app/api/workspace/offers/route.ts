@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { createAdminClient, createClient, getApiUser } from '@/lib/supabase/server'
+import { sendOfferNotification } from '@/lib/push/send-offer-notification'
 
 async function getWorkspaceUser() {
   const supabase = await createClient()
@@ -39,6 +40,7 @@ export async function POST(request: NextRequest) {
   if (!validFrom || !validTill || new Date(validFrom) >= new Date(validTill)) {
     return NextResponse.json({ error: 'Choose a valid offer period.' }, { status: 400 })
   }
+  const status = data.status === 'paused' ? 'paused' : 'active'
   const { data: offer, error } = await admin.from('offers').insert({
     restaurant_id: restaurantId,
     name: data.name.trim(),
@@ -54,8 +56,17 @@ export async function POST(request: NextRequest) {
     approval_status: true,
     is_bumper: false,
     is_redeemable: true,
-    status: data.status === 'paused' ? 'paused' : 'active',
+    status,
   }).select('id').single()
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+  if (status === 'active') {
+    after(async () => {
+      try {
+        await sendOfferNotification(offer.id)
+      } catch (notificationError) {
+        console.error(`Could not send notifications for offer ${offer.id}:`, notificationError)
+      }
+    })
+  }
   return NextResponse.json(offer, { status: 201 })
 }

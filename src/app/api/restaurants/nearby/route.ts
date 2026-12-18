@@ -55,15 +55,16 @@ async function fetchGeoapifyPlaces(
   lat: number,
   lng: number,
   radiusMeters: number,
-  limit: number
+  limit: number,
+  allowWiden: boolean
 ): Promise<GeoFeature[]> {
   const fetchWithRadius = async (radius: number) => {
     const url =
       `https://api.geoapify.com/v2/places` +
-      `?categories=catering.restaurant,catering.cafe,catering.fast_food` +
+      `?categories=catering,commercial.food_and_drink.bakery,commercial.food_and_drink.ice_cream,commercial.food_and_drink.coffee_and_tea` +
       `&filter=circle:${lng},${lat},${radius}` +
       `&bias=proximity:${lng},${lat}` +
-      `&limit=${limit}` +
+      `&limit=${limit}&lang=en` +
       `&apiKey=${apiKey}`
     const response = await fetch(url)
     if (!response.ok) throw new Error(`Geoapify HTTP ${response.status}`)
@@ -72,7 +73,7 @@ async function fetchGeoapifyPlaces(
   }
 
   let features = await fetchWithRadius(radiusMeters)
-  if (features.length === 0 && radiusMeters < 20000) {
+  if (allowWiden && features.length === 0 && radiusMeters < 20000) {
     features = await fetchWithRadius(20000)
   }
   return features
@@ -144,11 +145,15 @@ async function attachCatalogAndFilter(
   }
 
   const maxDistance = displayRadius(mode)
-  const visible = synced.filter(
-    (place) => distanceMeters(userLat, userLng, place.lat, place.lng) <= maxDistance
-  )
+  const visible = synced
+    .map((place) => ({
+      place,
+      distanceM: distanceMeters(userLat, userLng, place.lat, place.lng),
+    }))
+    .filter(({ distanceM }) => distanceM <= maxDistance)
+    .sort((a, b) => a.distanceM - b.distanceM)
 
-  let offers = visible.map((place) => {
+  let offers = visible.map(({ place, distanceM }) => {
     if (place.offer && place.restaurant) {
       const original = Number(place.offer.original_price) || 0
       const discounted = Number(place.offer.discounted_price) || 0
@@ -164,11 +169,12 @@ async function attachCatalogAndFilter(
         created_at: new Date().toISOString(),
         is_external: false,
         photo_verified: Boolean(place.photoUrl),
+        distance_m: Math.round(distanceM),
         restaurants: {
           id: place.restaurant.id,
           name: place.restaurant.name,
-          lat: place.restaurant.lat,
-          lng: place.restaurant.lng,
+          lat: place.lat,
+          lng: place.lng,
           cover_url: place.restaurant.cover_url || place.photoUrl,
           logo_url: place.restaurant.logo_url,
           categories: place.restaurant.categories || { name: place.category || 'restaurant' },
@@ -176,21 +182,23 @@ async function attachCatalogAndFilter(
       }
     }
 
-    return toOffer({
-      id: place.id,
-      name: place.name,
-      address: place.address,
-      lat: place.lat,
-      lng: place.lng,
-      rating: null,
-      category: place.category || 'restaurant',
-      photoUrl: place.photoUrl || null,
-      photoVerified: Boolean(place.photoUrl),
-      restaurantId: place.restaurant?.id,
-    })
+    return {
+      ...toOffer({
+        id: place.id,
+        name: place.name,
+        address: place.address,
+        lat: place.lat,
+        lng: place.lng,
+        rating: null,
+        category: place.category || 'restaurant',
+        photoUrl: place.photoUrl || null,
+        photoVerified: Boolean(place.photoUrl),
+        restaurantId: place.restaurant?.id,
+      }),
+      distance_m: Math.round(distanceM),
+    }
   })
 
-  offers = offers.sort((a, b) => Number(Boolean(b.image_url)) - Number(Boolean(a.image_url)))
   if (mode === 'top') {
     offers = offers.sort((a, b) => b.discount_pct - a.discount_pct)
   }
@@ -249,7 +257,8 @@ export async function GET(request: Request) {
           lat,
           lng,
           radiusMeters,
-          mode === 'top' ? 40 : 25
+          100,
+          mode === 'top'
         )
       } catch (e) {
         console.error('Geoapify fetch failed:', e)
@@ -274,12 +283,13 @@ export async function GET(request: Request) {
       })
     )
 
-    const places: NearbyPlaceInput[] = features.map((place, index) => {
+    const places: NearbyPlaceInput[] = features.flatMap((place, index) => {
       const props = place.properties || {}
+      if (typeof props.lat !== 'number' || typeof props.lon !== 'number') return []
       const name = props.name || `Restaurant ${index + 1}`
       const address = props.formatted || 'Near you'
-      const placeLat = props.lat || lat
-      const placeLng = props.lon || lng
+      const placeLat = props.lat
+      const placeLng = props.lon
       const stableId =
         props.place_id ||
         `live-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}-${Number(placeLat).toFixed(4)}-${Number(placeLng).toFixed(4)}`
@@ -289,7 +299,7 @@ export async function GET(request: Request) {
           ?.replace('catering.', '')
           .replace(/_/g, ' ') || 'restaurant'
 
-      return {
+      return [{
         id: stableId,
         name,
         address,
@@ -297,7 +307,7 @@ export async function GET(request: Request) {
         lng: placeLng,
         category: categoryLabel,
         photoUrl: index < photos.length ? photos[index] : null,
-      }
+      }]
     })
 
     const offers = await attachCatalogAndFilter(lat, lng, mode, places)

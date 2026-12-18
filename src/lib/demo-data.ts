@@ -122,6 +122,8 @@ export const DEMO_OFFERS: DemoOffer[] = offerDetails.map((details) => ({
   approval_status: true,
   is_bumper: false,
   is_redeemable: true,
+  notified_at: null,
+  ending_soon_notified_at: null,
   created_at: createdAt(details.hoursAgo),
   updated_at: createdAt(details.hoursAgo),
   restaurants: restaurants[details.restaurant],

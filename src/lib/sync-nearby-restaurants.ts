@@ -157,7 +157,10 @@ export async function syncNearbyPlacesToCatalog(
   const box = boundingBox(userLat, userLng, ADMIN_SYNC_RADIUS_M)
   const { data: existingRows } = await supabase
     .from('restaurants')
-    .select('id, name, lat, lng, cover_url, logo_url, tags, categories(name)')
+    .select('id, name, lat, lng, cover_url, logo_url, tags, google_place_id, categories(name)')
+    .not('lat', 'is', null)
+    .not('lng', 'is', null)
+    .or('needs_review.is.null,needs_review.eq.false')
     .gte('lat', box.minLat)
     .lte('lat', box.maxLat)
     .gte('lng', box.minLng)
