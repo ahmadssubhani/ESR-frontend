@@ -146,7 +146,7 @@ async function loadCatalogOffers(restaurantIds: string[]): Promise<CatalogOffer[
 
 /**
  * Upsert live places into the restaurants table for admin.
- * Existing rows are left as-is. Only places within 500m are persisted.
+ * Existing rows are left as-is. Only places within 800m are persisted.
  */
 export async function syncNearbyPlacesToCatalog(
   userLat: number,

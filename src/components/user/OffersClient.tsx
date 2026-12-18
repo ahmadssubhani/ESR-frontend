@@ -6,7 +6,7 @@ import { useSearchParams, useRouter } from 'next/navigation'
 import { Heart, RefreshCw, UtensilsCrossed } from 'lucide-react'
 import { toggleSaveOffer, createClient } from '@/lib/supabase/client'
 import type { Offer } from '@/types/database'
-import { distanceMeters } from '@/lib/geo'
+import { WEBSITE_NEARBY_RADIUS_M, distanceMeters } from '@/lib/geo'
 import {
   isDbOfferId,
   readSavedOfferIds,
@@ -212,11 +212,11 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
 
   const offers = initialOffers
   const nearbyFeatured = useMemo(
-    () => (location ? featured.filter((offer) => isWithinRadius(offer, location, 500)) : []),
+    () => (location ? featured.filter((offer) => isWithinRadius(offer, location, WEBSITE_NEARBY_RADIUS_M)) : []),
     [featured, location]
   )
   const nearbyBumper = useMemo(
-    () => (location ? bumper.filter((offer) => isWithinRadius(offer, location, 500)) : []),
+    () => (location ? bumper.filter((offer) => isWithinRadius(offer, location, WEBSITE_NEARBY_RADIUS_M)) : []),
     [bumper, location]
   )
   const [savedOfferIds, setSavedOfferIds] = useState<Set<string>>(new Set())
@@ -241,7 +241,7 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
     } else if (location) {
       params.set('lat', location.lat.toFixed(6))
       params.set('lng', location.lng.toFixed(6))
-      params.set('radius', '500')
+      params.set('radius', String(WEBSITE_NEARBY_RADIUS_M))
     } else {
       return ''
     }
@@ -826,8 +826,8 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
                 ? locationError || (locationStatus === 'locating'
                   ? 'Updating your live location…'
                   : location.accuracy != null && location.accuracy > 300
-                    ? `Approximate browser location (±${Math.round(location.accuracy)} m) · showing restaurants within 500 m of reported point`
-                    : 'Using your live location · showing restaurants within 500 m')
+                    ? `Approximate browser location (±${Math.round(location.accuracy)} m) · showing restaurants within ${WEBSITE_NEARBY_RADIUS_M} m of reported point`
+                    : `Using your live location · showing restaurants within ${WEBSITE_NEARBY_RADIUS_M} m`)
                 : 'Allow location access or choose a city to find restaurants.'}
           </p>
 
@@ -888,7 +888,7 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
           <div className="mb-5">
             <p className="esr-eyebrow">{selectedCity ? `Restaurants in ${selectedCityName}` : 'Nearby restaurants'}</p>
             <h2 className="esr-serif mt-2 text-3xl font-normal sm:text-4xl">
-              {selectedCity ? `Restaurants in ${selectedCityName}` : 'Restaurants within 500 m'}
+              {selectedCity ? `Restaurants in ${selectedCityName}` : `Restaurants within ${WEBSITE_NEARBY_RADIUS_M} m`}
             </h2>
             <span aria-live="polite" aria-atomic="true" className="sr-only">
               {searchResults.length} restaurants shown

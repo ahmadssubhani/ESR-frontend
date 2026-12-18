@@ -1,18 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { ALL_FOOD, getAreaGeo, getCategory, getCity, type City } from '@/lib/cities'
-import { MATCH_RADIUS_M, boundingBox, distanceMeters, normalizeRestaurantName, placeIdTag } from '@/lib/geo'
+import {
+  MATCH_RADIUS_M,
+  WEBSITE_NEARBY_RADIUS_M,
+  boundingBox,
+  distanceMeters,
+  normalizeRestaurantName,
+  placeIdTag,
+} from '@/lib/geo'
 import { createServiceClient } from '@/lib/supabase/server'
 
 /**
  * GET /api/restaurants/search
  *
  * City mode:  ?city=lahore&category=burger&q=&area=&pageToken=
- * Near me:    ?lat=24.86&lng=67.00&radius=500&category=&q=&pageToken=
+ * Near me:    ?lat=24.86&lng=67.00&radius=800&category=&q=&pageToken=
  *
  * - city      required in city mode, slug from src/lib/cities.ts
  * - area      optional (city mode only). Known areas use fixed coordinates, others are geocoded.
  * - lat/lng   user position. When both are valid this mode wins over city.
- * - radius    metres, near-me mode only. Default 500, clamped to 100..5000.
+ * - radius    metres, near-me mode only. Default 800, clamped to 100..5000.
  * - category  optional slug from CATEGORIES
  * - q         optional free text, wins over category
  * - pageToken optional, from the previous response's nextPageToken
@@ -117,9 +124,9 @@ type SearchResult = {
 const PAGE_SIZE = 100
 const MAX_OFFSET = 900 // if Geoapify rejects large offsets, set this back to 400
 const MAX_PAGES = 3 // parallel Geoapify requests when a keyword filter is active
-const MAX_NEARBY_PAGES = 5 // cap when fetching all places in a 500m circle
+const MAX_NEARBY_PAGES = 5 // cap when fetching all places in an 800m circle
 const AREA_RADIUS_M = 3000 // used only for geocoded (unlisted) areas
-const DEFAULT_NEAR_RADIUS_M = 500
+const DEFAULT_NEAR_RADIUS_M = WEBSITE_NEARBY_RADIUS_M
 const GEO_TIMEOUT_MS = 8000
 const CATALOG_TIMEOUT_MS = 2500
 const ATTRIBUTION = 'Powered by Geoapify · © OpenStreetMap contributors'
@@ -338,7 +345,7 @@ async function fetchKept(
     }
   }
 
-  // In near-me 500m mode from offset 0, fetch page 0 first; only request extra pages if page 0 is full.
+  // In near-me mode from offset 0, fetch page 0 first; only request extra pages if page 0 is full.
   if (fetchAllNearby && startOffset === 0) {
     const first = await fetchPage(0)
     if (!first.features) return { error: first.status }
