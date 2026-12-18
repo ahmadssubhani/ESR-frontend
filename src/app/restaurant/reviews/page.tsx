@@ -18,7 +18,7 @@ export default async function RestaurantReviewsPage() {
 
   const { data } = await ctx.supabase
     .from('reviews')
-    .select('id, restaurant_id, comment, rating_overall, is_active, profiles(full_name), restaurants(name), review_responses(response)')
+    .select('id, restaurant_id, comment, rating_overall, is_active, profiles!reviews_user_id_fkey(full_name), restaurants(name), review_responses(response)')
     .eq('restaurant_id', ctx.restaurantId)
     .order('created_at', { ascending: false })
     .limit(500)

@@ -9,7 +9,7 @@ export async function GET(request: NextRequest) {
 
   const { data, error } = await supabase
     .from('reviews')
-    .select(`*, profiles(full_name, image_url), restaurants(name), offers(name), review_images(image_url)`)
+    .select(`*, profiles!reviews_user_id_fkey(full_name, image_url), restaurants(name), offers(name), review_images(image_url)`)
     .eq('is_active', true)
     .order('rating_overall', { ascending: false })
     .range(offset, offset + limit - 1)
@@ -51,8 +51,8 @@ export async function POST(request: NextRequest) {
     if (imageError) return NextResponse.json({ error: imageError.message }, { status: 400 })
   }
 
-  const fullSelect = `*, profiles(full_name, image_url), restaurants(id, name, cover_url), offers(name, image_url), review_images(image_url), review_likes(user_id), review_comments(id)`
-  const basicSelect = `*, profiles(full_name, image_url), restaurants(id, name, cover_url), offers(name, image_url), review_images(image_url), review_likes(user_id)`
+  const fullSelect = `*, profiles!reviews_user_id_fkey(full_name, image_url), restaurants(id, name, cover_url), offers(name, image_url), review_images(image_url), review_likes(user_id), review_comments(id)`
+  const basicSelect = `*, profiles!reviews_user_id_fkey(full_name, image_url), restaurants(id, name, cover_url), offers(name, image_url), review_images(image_url), review_likes(user_id)`
 
   const { data: withComments } = await adminClient
     .from('reviews')

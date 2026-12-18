@@ -6,7 +6,7 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ restau
   const supabase = await createClient()
   const { data, error } = await supabase
     .from('reviews')
-    .select(`*, profiles(full_name, image_url), offers(name), review_images(image_url)`)
+    .select(`*, profiles!reviews_user_id_fkey(full_name, image_url), offers(name), review_images(image_url)`)
     .eq('restaurant_id', restaurantId)
     .eq('is_active', true)
     .order('created_at', { ascending: false })

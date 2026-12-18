@@ -10,7 +10,7 @@ export default async function OfferPage({ params }: { params: Promise<{ id: stri
 
   const { data: offer } = await supabase
     .from('offers')
-    .select(`*, restaurants(*, categories(name)), reviews(*, profiles(full_name, image_url), review_images(image_url)), coupons(id, code, active)`)
+    .select(`*, restaurants(*, categories(name)), reviews(*, profiles!reviews_user_id_fkey(full_name, image_url), review_images(image_url)), coupons(id, code, active)`)
     .eq('id', id)
     .eq('approval_status', true)
     .single()

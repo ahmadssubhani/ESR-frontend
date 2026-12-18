@@ -6,7 +6,7 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ id: st
   const supabase = await createClient()
   const { data, error } = await supabase
     .from('reviews')
-    .select('*, profiles(full_name, image_url), restaurants(name), offers(name), review_images(image_url), review_likes(user_id)')
+    .select('*, profiles!reviews_user_id_fkey(full_name, image_url), restaurants(name), offers(name), review_images(image_url), review_likes(user_id)')
     .eq('id', id)
     .single()
 
