@@ -16,6 +16,12 @@ export async function POST(request: NextRequest) {
     return jsonApi(request, { error: 'Invalid signup details' }, { status: 400 })
   }
   const details = body as Record<string, unknown>
+  if (
+    (details.full_name != null && typeof details.full_name !== 'string')
+    || (details.phone != null && typeof details.phone !== 'string')
+  ) {
+    return jsonApi(request, { error: 'full_name and phone must be strings' }, { status: 400 })
+  }
   const email = typeof details.email === 'string' ? details.email.trim().toLowerCase() : ''
   const password = typeof details.password === 'string' ? details.password : ''
   const fullName = typeof details.full_name === 'string' ? details.full_name.trim() : ''
@@ -32,6 +38,9 @@ export async function POST(request: NextRequest) {
       : null
   if (!email || !password) {
     return jsonApi(request, { error: 'email and password are required' }, { status: 400 })
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return jsonApi(request, { error: 'email must be a valid email address' }, { status: 400 })
   }
   if (!role) {
     return jsonApi(request, { error: 'role must be customer or restaurant' }, { status: 400 })
@@ -85,34 +94,28 @@ export async function POST(request: NextRequest) {
         ...(fullName ? { full_name: fullName } : {}),
         ...(phone ? { phone } : {}),
         ...(gender ? { gender } : {}),
+        role,
       },
       emailRedirectTo: new URL(`/auth/callback?role=${role}`, request.url).toString(),
     },
   })
 
-  const duplicateSignup = signupError?.message.toLowerCase().includes('already registered')
-    || signupError?.message.toLowerCase().includes('already exists')
-  const duplicateIdentity = !signupError && signupData.user?.identities?.length === 0
-  let user = signupData.user
-  let createdAuthUser = !signupError
-  let session = signupData.session
-
-  if (duplicateIdentity || duplicateSignup) {
-    const { data: existingAuth, error: existingAuthError } = await supabase.auth.signInWithPassword({ email, password })
-    if (existingAuthError) {
-      return jsonApi(request, { error: existingAuthError.message }, { status: 401 })
-    }
-    user = existingAuth.user
-    session = existingAuth.session
-    createdAuthUser = false
-  } else if (signupError) {
+  if (signupError) {
     return jsonApi(request, { error: signupError.message }, { status: 400 })
+  }
+
+  const user = signupData.user
+  if (user?.identities?.length === 0) {
+    return jsonApi(request, {
+      error: 'Unable to create account. If an account with this email already exists, sign in instead.',
+    }, { status: 400 })
   }
 
   if (!user) {
     return jsonApi(request, { error: 'Account creation failed. Please try again.' }, { status: 500 })
   }
 
+  const createdAuthUser = true
   const { data: existingProfile, error: profileLookupError } = await adminClient
     .from('profiles')
     .select('id, email, full_name, phone, gender, location, image_url, restaurant_id, status')
@@ -285,16 +288,8 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const roleLabel = role === 'restaurant' ? 'restaurant owner' : 'customer'
-  const message = createdAuthUser
-    ? session
-      ? 'Account created. You can now sign in.'
-      : 'Use the confirmation link to activate your account.'
-    : `Registered as a ${roleLabel}. Sign out, then sign in as a ${roleLabel}.`
-
   return jsonApi(request, {
-    user,
-    requires_email_confirmation: createdAuthUser && !session,
-    message,
+    message: 'Account created',
+    user: { id: user.id, email: user.email },
   }, { status: 201 })
 }

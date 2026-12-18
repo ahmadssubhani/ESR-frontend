@@ -28,7 +28,6 @@ function SignupForm() {
   const [loading, setLoading] = useState(false)
   const [done, setDone] = useState(false)
   const [successMessage, setSuccessMessage] = useState('')
-  const [requiresEmailConfirmation, setRequiresEmailConfirmation] = useState(false)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
 
@@ -73,18 +72,15 @@ function SignupForm() {
       const result: {
         error?: string
         message?: string
-        requires_email_confirmation?: boolean
       } | null = await response.json().catch(() => null)
       if (!response.ok) {
         throw new Error(result?.error || `Account registration failed (${response.status}). Please try again.`)
       }
 
-      const confirmationRequired = result?.requires_email_confirmation ?? false
       setDone(true)
-      setRequiresEmailConfirmation(confirmationRequired)
-      setSuccessMessage(result?.message || 'Your account type is ready. Sign in to continue.')
-      setStatus(result?.message || 'Your account type is ready. Sign in to continue.')
-      toast.success(confirmationRequired ? 'Account created — check your email' : 'Account type registered')
+      setSuccessMessage(result?.message || 'Account created')
+      setStatus(result?.message || 'Account created')
+      toast.success('Account created')
     } catch (signupError) {
       const message = signupError instanceof Error ? signupError.message : 'Account creation failed. Please try again.'
       setError(message)
@@ -104,20 +100,13 @@ function SignupForm() {
       {done ? (
         <section aria-labelledby="signup-confirmation-title" className="esr-card rounded-3xl p-7 text-center sm:p-8">
           <MailCheck aria-hidden="true" className="mx-auto mb-4 text-[var(--crimson)]" size={40} />
-          <h2 id="signup-confirmation-title" className="text-2xl font-normal">
-            {requiresEmailConfirmation ? 'Check your email' : 'You’re all set'}
-          </h2>
+          <h2 id="signup-confirmation-title" className="text-2xl font-normal">Account created</h2>
           <p className="mt-3 text-base leading-7 text-[var(--muted)]">
-            {successMessage}
-            {requiresEmailConfirmation && (
-              <> We sent a confirmation link to <strong className="text-[var(--plum)]">{email}</strong>.</>
-            )}
+            {successMessage}. If email confirmation is enabled, confirm your email before signing in.
           </p>
-          {!requiresEmailConfirmation && (
-            <Link href={`/auth/login?role=${accountType}`} className="esr-primary-button mt-5 inline-flex min-h-11 items-center justify-center rounded-full px-5 text-sm font-semibold">
-              Sign in as {accountType === 'restaurant' ? 'restaurant owner' : 'customer'}
-            </Link>
-          )}
+          <Link href={`/auth/login?role=${accountType}`} className="esr-primary-button mt-5 inline-flex min-h-11 items-center justify-center rounded-full px-5 text-sm font-semibold">
+            Sign in as {accountType === 'restaurant' ? 'restaurant owner' : 'customer'}
+          </Link>
           <p role="status" aria-live="polite" className="sr-only">{status}</p>
         </section>
       ) : (

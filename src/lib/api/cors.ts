@@ -8,7 +8,9 @@ const DEFAULT_ORIGINS = [
 ]
 
 function allowedOrigins(): string[] {
-  const fromEnv = (process.env.API_CORS_ORIGINS || '')
+  const fromEnv = [process.env.ALLOWED_ORIGINS, process.env.API_CORS_ORIGINS]
+    .filter(Boolean)
+    .join(',')
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean)
@@ -20,13 +22,11 @@ function allowedOrigins(): string[] {
 export function corsHeaders(request: NextRequest): HeadersInit {
   const origin = request.headers.get('origin')
   const allowed = allowedOrigins()
-  const allowOrigin =
-    origin && (allowed.includes(origin) || allowed.includes('*'))
-      ? origin
-      : allowed[0] || '*'
 
   return {
-    'Access-Control-Allow-Origin': allowOrigin,
+    ...(origin && (allowed.includes(origin) || allowed.includes('*'))
+      ? { 'Access-Control-Allow-Origin': origin }
+      : {}),
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With',
     'Access-Control-Max-Age': '86400',

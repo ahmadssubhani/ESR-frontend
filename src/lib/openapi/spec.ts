@@ -122,7 +122,7 @@ export const openApiDocument = {
                 type: 'object',
                 required: ['email', 'password'],
                 properties: {
-                  email: { type: 'string' },
+                  email: { type: 'string', format: 'email' },
                   password: { type: 'string', minLength: 8 },
                   full_name: { type: 'string' },
                   phone: { type: 'string', description: 'Customer mobile number' },
@@ -147,7 +147,31 @@ export const openApiDocument = {
             },
           },
         },
-        responses: { '201': { description: 'Created', content: { 'application/json': { schema: json } } } },
+        responses: {
+          '201': {
+            description: 'Account created',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['message', 'user'],
+                  properties: {
+                    message: { type: 'string', example: 'Account created' },
+                    user: {
+                      type: 'object',
+                      required: ['id', 'email'],
+                      properties: {
+                        id: { type: 'string', format: 'uuid' },
+                        email: { type: 'string', format: 'email' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '400': { description: 'Invalid signup details', content: { 'application/json': { schema: err } } },
+        },
       }),
     },
     '/api/auth/refresh': {

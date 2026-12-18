@@ -7,7 +7,7 @@ Use your deployed Next.js origin:
 - **Production:** `https://esr-web-frontend.vercel.app/api` (Vercel project `esr-web-frontend`, team `esr6`)
 - **Local:** `http://localhost:3000/api`
 
-Set `NEXT_PUBLIC_APP_URL` on Vercel to your canonical domain for CORS.
+Set `ALLOWED_ORIGINS` to a comma-separated list of permitted browser origins for CORS. `NEXT_PUBLIC_APP_URL` and the Vercel deployment URL are also allowed.
 
 ## Authentication
 
@@ -16,7 +16,7 @@ Set `NEXT_PUBLIC_APP_URL` on Vercel to your canonical domain for CORS.
 **Option B:** REST helpers:
 
 - `POST /api/auth/login` — `{ email, password }` → tokens
-- `POST /api/auth/signup` — `{ email, password, full_name? }`
+- `POST /api/auth/signup` — `{ email, password, full_name?, phone?, gender?, role?, restaurant? }` → `201 { message, user: { id, email } }` (signup does not return tokens; call login separately)
 - `POST /api/auth/refresh` — `{ refresh_token }`
 - `POST /api/auth/logout` — optional `Authorization: Bearer …`
 
