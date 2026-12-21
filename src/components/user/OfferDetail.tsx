@@ -1,8 +1,9 @@
 'use client'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowLeft, Star, MapPin, Clock, Heart, ChevronRight } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import RedemptionFlow from './RedemptionFlow'
+import { toast } from 'sonner'
 
 interface Props {
   offer: Record<string, unknown>
@@ -14,6 +15,7 @@ export default function OfferDetail({ offer, restaurantTags, isLoggedIn }: Props
   const router = useRouter()
   const [showRedemption, setShowRedemption] = useState(false)
   const [inWishlist, setInWishlist] = useState(false)
+  const [savingWishlist, setSavingWishlist] = useState(false)
 
   const restaurant = offer.restaurants as Record<string, unknown>
   const reviews = (offer.reviews as Record<string, unknown>[]) || []
@@ -25,31 +27,39 @@ export default function OfferDetail({ offer, restaurantTags, isLoggedIn }: Props
     ? Math.ceil(100 - ((offer.discounted_price as number) / (offer.original_price as number)) * 100)
     : 0
 
+  useEffect(() => {
+    if (!isLoggedIn) return
+    let active = true
+    fetch('/api/wishlist')
+      .then(async (response) => {
+        const data = await response.json()
+        if (!response.ok) throw new Error(data.error || 'Could not load saved status.')
+        if (active && Array.isArray(data)) setInWishlist(data.some((row: { offer_id?: string }) => row.offer_id === offer.id))
+      })
+      .catch((error: unknown) => console.error('Could not load saved offer status:', error))
+    return () => { active = false }
+  }, [isLoggedIn, offer.id])
+
   async function toggleWishlist() {
     if (!isLoggedIn) { router.push('/auth/login'); return }
+    if (savingWishlist) return
     const offerId = offer.id as string
-    if (inWishlist) {
-      await fetch(`/api/wishlist/${offerId}`, { method: 'DELETE' })
-      try {
-        const raw = localStorage.getItem('esr_saved_offers')
-        const ids = raw ? JSON.parse(raw) : []
-        if (Array.isArray(ids)) {
-          const next = ids.filter((id: string) => id !== offerId)
-          localStorage.setItem('esr_saved_offers', JSON.stringify(next))
-          window.dispatchEvent(new Event('esr-saved-updated'))
-        }
-      } catch {}
-    } else {
-      await fetch('/api/wishlist', { method: 'POST', body: JSON.stringify({ offer_id: offerId }), headers: { 'Content-Type': 'application/json' } })
-      try {
-        const raw = localStorage.getItem('esr_saved_offers')
-        const ids = raw ? JSON.parse(raw) : []
-        const next = Array.isArray(ids) ? Array.from(new Set([...ids, offerId])) : [offerId]
-        localStorage.setItem('esr_saved_offers', JSON.stringify(next))
-        window.dispatchEvent(new Event('esr-saved-updated'))
-      } catch {}
+    const wasSaved = inWishlist
+    setInWishlist(!wasSaved)
+    setSavingWishlist(true)
+    try {
+      const response = wasSaved
+        ? await fetch(`/api/wishlist/${encodeURIComponent(offerId)}`, { method: 'DELETE' })
+        : await fetch('/api/wishlist', { method: 'POST', body: JSON.stringify({ offer_id: offerId }), headers: { 'Content-Type': 'application/json' } })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.error || 'Could not update saved offer.')
+      toast.success(wasSaved ? 'Offer removed from saved' : 'Offer saved')
+    } catch (error) {
+      setInWishlist(wasSaved)
+      toast.error(error instanceof Error ? error.message : 'Could not update saved offer.')
+    } finally {
+      setSavingWishlist(false)
     }
-    setInWishlist(!inWishlist)
   }
 
   return (
@@ -71,7 +81,7 @@ export default function OfferDetail({ offer, restaurantTags, isLoggedIn }: Props
             {discountPct}% OFF
           </div>
         )}
-        <button type="button" aria-label={`${inWishlist ? 'Remove from' : 'Save to'} favourites`} aria-pressed={inWishlist} onClick={toggleWishlist} className={`absolute left-3 top-3 inline-flex h-11 w-11 items-center justify-center rounded-full bg-white shadow ${inWishlist ? 'text-[var(--crimson)]' : 'text-gray-500'}`}>
+        <button type="button" aria-label={`${inWishlist ? 'Remove from' : 'Save to'} saved`} aria-pressed={inWishlist} onClick={toggleWishlist} className={`absolute left-3 top-3 inline-flex h-11 w-11 items-center justify-center rounded-full bg-white shadow ${inWishlist ? 'text-[var(--crimson)]' : 'text-gray-500'}`}>
           <Heart size={18} fill={inWishlist ? 'currentColor' : 'none'} />
         </button>
       </div>

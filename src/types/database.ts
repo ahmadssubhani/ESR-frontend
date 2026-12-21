@@ -86,6 +86,7 @@ export type Database = {
           lat: number | null
           lng: number | null
           google_place_id: string | null
+          fsq_place_id: string | null
           rating: number | null
           rating_count: number | null
           phone: string | null

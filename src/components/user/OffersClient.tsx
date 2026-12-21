@@ -97,6 +97,16 @@ interface SearchResponse {
   attribution: string
 }
 
+interface SearchSuggestion {
+  id: string
+  kind: 'restaurant' | 'dish' | 'category'
+  name: string
+  subtitle: string
+  term: string
+  restaurantId?: string
+  restaurant?: { name: string; city: string | null; area: string | null; address: string | null; category_names: string[] | null; lat: number | null; lng: number | null }
+}
+
 interface Props {
   featured?: OfferWithRestaurant[]
   bumper?: OfferWithRestaurant[]
@@ -193,6 +203,11 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
   const [selectedCity, setSelectedCity] = useState<string>('')
   const [searchInput, setSearchInput] = useState<string>('')
   const [debouncedQuery, setDebouncedQuery] = useState<string>('')
+  const [suggestions, setSuggestions] = useState<SearchSuggestion[]>([])
+  const [suggestionsLoading, setSuggestionsLoading] = useState(false)
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false)
+  const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1)
+  const searchBoxRef = useRef<HTMLDivElement>(null)
 
   const activeCategory = tabParam === 'saved' ? 'saved' : 'all'
   const selectedCityName = CITIES.find((city) => city.slug === selectedCity)?.name || ''
@@ -302,11 +317,59 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedQuery(searchInput.trim())
-    }, 400)
+    }, 300)
     return () => window.clearTimeout(timer)
   }, [searchInput])
 
   useEffect(() => {
+    const query = searchInput.trim()
+    if (query.length < 2) {
+      return
+    }
+    const controller = new AbortController()
+    const timer = window.setTimeout(async () => {
+      setSuggestionsLoading(true)
+      setSuggestionsOpen(true)
+      setActiveSuggestionIndex(-1)
+      const params = new URLSearchParams({ q: query })
+      if (selectedCity) params.set('city', selectedCity)
+      else if (location) {
+        params.set('lat', String(location.lat))
+        params.set('lng', String(location.lng))
+      }
+      try {
+        const response = await fetch(`/api/restaurants/suggest?${params}`, { signal: controller.signal })
+        const data = await response.json()
+        if (!response.ok) throw new Error(data.error || 'Could not load suggestions.')
+        if (!controller.signal.aborted) setSuggestions(Array.isArray(data.suggestions) ? data.suggestions : [])
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setSuggestions([])
+          console.error('Could not load search suggestions:', error)
+        }
+      } finally {
+        if (!controller.signal.aborted) setSuggestionsLoading(false)
+      }
+    }, 300)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [searchInput, selectedCity, location])
+
+  useEffect(() => {
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!searchBoxRef.current?.contains(event.target as Node)) setSuggestionsOpen(false)
+    }
+    document.addEventListener('pointerdown', closeOnOutsideClick)
+    return () => document.removeEventListener('pointerdown', closeOnOutsideClick)
+  }, [])
+
+  useEffect(() => {
+    if (tabParam === 'saved') {
+      router.replace('/user/saved')
+      return
+    }
     if (tabParam === 'foodies-feed') {
       router.replace('/user/foodies-feed')
     }
@@ -646,6 +709,30 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
     window.scrollTo({ top: 0, behavior: 'instant' })
   }
 
+  const chooseSuggestion = (suggestion: SearchSuggestion) => {
+    setSuggestionsOpen(false)
+    setActiveSuggestionIndex(-1)
+    if (suggestion.kind !== 'restaurant' || !suggestion.restaurantId || !suggestion.restaurant) {
+      setSearchInput(suggestion.term)
+      setDebouncedQuery(suggestion.term)
+      return
+    }
+    const record: RestaurantRecord = {
+      id: suggestion.restaurantId,
+      name: suggestion.restaurant.name,
+      city: suggestion.restaurant.city,
+      area: suggestion.restaurant.area,
+      address: suggestion.restaurant.address,
+      lat: suggestion.restaurant.lat,
+      lng: suggestion.restaurant.lng,
+      cover_url: null,
+      logo_url: null,
+      categories: suggestion.restaurant.category_names?.[0] ? { name: suggestion.restaurant.category_names[0] } : null,
+    }
+    setLoadedDetail({ id: suggestion.restaurantId, restaurant: record, offers: [], needsEnrichment: /^[0-9a-f-]{36}$/i.test(suggestion.restaurantId) })
+    openRestaurantById(suggestion.restaurantId)
+  }
+
   const returnToDiscover = () => {
     if (openedFromDiscover.current) {
       window.history.back()
@@ -673,7 +760,7 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
       toast.success('Removed from saved')
     } else {
       upsertSavedOfferSnapshot(offer)
-      toast.success('Saved to favourites')
+      toast.success('Saved')
     }
 
     if (userId && isDbOfferId(offerId)) {
@@ -786,7 +873,7 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
 
       {activeCategory !== 'saved' && (
         <>
-          <div className="flex min-w-0 items-center gap-0 overflow-hidden rounded-2xl border border-[var(--border)] bg-white p-1.5 transition-colors focus-within:border-[var(--crimson)]">
+          <div ref={searchBoxRef} className="relative flex min-w-0 items-center gap-0 rounded-2xl border border-[var(--border)] bg-white p-1.5 transition-colors focus-within:border-[var(--crimson)]">
             <div className="relative min-w-0 flex-1">
               <label htmlFor="restaurant-search" className="sr-only">
                 Search restaurants, dishes, or cuisine
@@ -794,11 +881,49 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
               <input
                 id="restaurant-search"
                 type="search"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={suggestionsOpen && searchInput.trim().length >= 2}
+                aria-controls="restaurant-search-suggestions"
+                aria-activedescendant={activeSuggestionIndex >= 0 ? `restaurant-suggestion-${activeSuggestionIndex}` : undefined}
                 value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
+                onFocus={() => { if (searchInput.trim().length >= 2) setSuggestionsOpen(true) }}
+                onChange={(e) => {
+                  setSearchInput(e.target.value)
+                  setSuggestionsOpen(e.target.value.trim().length >= 2)
+                  if (e.target.value.trim().length < 2) setSuggestions([])
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'ArrowDown' && suggestions.length) {
+                    event.preventDefault()
+                    setSuggestionsOpen(true)
+                    setActiveSuggestionIndex((index) => Math.min(index + 1, suggestions.length - 1))
+                  } else if (event.key === 'ArrowUp' && suggestions.length) {
+                    event.preventDefault()
+                    setActiveSuggestionIndex((index) => Math.max(index - 1, 0))
+                  } else if (event.key === 'Enter' && suggestionsOpen && activeSuggestionIndex >= 0) {
+                    event.preventDefault()
+                    chooseSuggestion(suggestions[activeSuggestionIndex])
+                  } else if (event.key === 'Escape') {
+                    setSuggestionsOpen(false)
+                    setActiveSuggestionIndex(-1)
+                  }
+                }}
                 placeholder="Search restaurants or dishes (e.g. biryani, kababjees)"
                 className="min-h-12 w-full rounded-xl border-0 bg-transparent px-3.5 py-2.5 text-base font-normal text-[var(--foreground)] placeholder:text-[var(--muted)] focus:outline-none focus-visible:!outline-none focus-visible:ring-0"
               />
+              {suggestionsOpen && searchInput.trim().length >= 2 && (
+                <ul id="restaurant-search-suggestions" role="listbox" aria-label="Search suggestions" className="absolute left-0 top-full z-50 mt-2 max-h-80 w-[min(36rem,calc(100vw-2rem))] overflow-y-auto rounded-2xl border border-[var(--border)] bg-white p-2 shadow-xl">
+                  {suggestionsLoading ? <li role="status" className="px-3 py-3 text-sm text-[var(--muted)]">Searching…</li> : suggestions.length === 0 ? <li role="status" className="px-3 py-3 text-sm text-[var(--muted)]">No matches</li> : suggestions.map((suggestion, index) => (
+                    <li key={suggestion.id} id={`restaurant-suggestion-${index}`} role="option" aria-selected={activeSuggestionIndex === index}>
+                      <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => chooseSuggestion(suggestion)} className={`flex min-h-12 w-full flex-col items-start rounded-xl px-3 py-2 text-left ${activeSuggestionIndex === index ? 'bg-[var(--surface-muted)]' : 'hover:bg-[var(--surface-muted)]'}`}>
+                        <span className="text-sm font-semibold text-[var(--plum)]">{suggestion.name}</span>
+                        <span className="text-xs text-[var(--muted)]">{suggestion.subtitle}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
             <div className="relative w-30 shrink-0 border-l border-[var(--border)] pl-1 sm:w-44 sm:pl-2">
               <label htmlFor="restaurant-city" className="sr-only">
@@ -859,7 +984,7 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
         <section className="pt-2">
           <div className="mb-5">
             <p className="esr-eyebrow">Your shortlist</p>
-            <h2 className="esr-serif mt-2 text-3xl font-normal sm:text-4xl">Saved offers</h2>
+            <h2 className="esr-serif mt-2 text-3xl font-normal sm:text-4xl">Saved</h2>
           </div>
           {savedOffersList.length === 0 ? (
             <div aria-live="polite" className="rounded-3xl border border-dashed border-[var(--border)] bg-white/70 py-16 text-center">

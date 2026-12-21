@@ -1,139 +1,85 @@
 'use client'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
-import { Trash2 } from 'lucide-react'
-import {
-  isDbOfferId,
-  readSavedOfferIds,
-  readSavedOfferSnapshots,
-  removeSavedOfferSnapshot,
-  writeSavedOfferIds,
-  type SavedOfferSnapshot,
-} from '@/lib/saved-offers'
 import { toast } from 'sonner'
 import { InlineLoader } from '@/components/ui/loader'
-import { getDemoRole, subscribeToDemoRole } from '@/lib/demo-session'
 
-interface WishlistItem {
+type SavedRestaurant = {
+  restaurant_id: string
+  restaurants: { id: string; name: string; city: string | null; area: string | null; address: string | null; cover_url: string | null; categories: { name: string } | null } | null
+}
+type SavedOffer = {
   id: string
   offer_id: string
-  offers: {
-    id: string; name: string; discounted_price: number; original_price: number
-    image_url: string | null
-    restaurants: { name: string; cover_url: string | null; categories: { name: string } | null } | null
-  } | null
+  offers: { id: string; name: string; discounted_price: number; original_price: number; image_url: string | null; restaurants: { name: string; categories: { name: string } | null } | null } | null
 }
+type SavedResponse = { restaurants: SavedRestaurant[]; offers: SavedOffer[] }
 
-function mergeItems(dbItems: WishlistItem[], localItems: SavedOfferSnapshot[]): WishlistItem[] {
-  const byOfferId = new Map<string, WishlistItem>()
-  for (const item of localItems) {
-    byOfferId.set(item.offer_id, item)
-  }
-  for (const item of dbItems) {
-    if (item.offers) byOfferId.set(item.offer_id, item)
-  }
-  return Array.from(byOfferId.values())
-}
-
-export default function FavouritesClient({ initialItems, demoMode = false }: { initialItems: WishlistItem[]; demoMode?: boolean }) {
-  const router = useRouter()
-  const demoRole = useSyncExternalStore(subscribeToDemoRole, getDemoRole, () => null)
-  const [items, setItems] = useState<WishlistItem[]>(initialItems)
-  const [ready, setReady] = useState(false)
+export default function FavouritesClient() {
+  const [saved, setSaved] = useState<SavedResponse>({ restaurants: [], offers: [] })
+  const [loading, setLoading] = useState(true)
+  const [tab, setTab] = useState<'restaurants' | 'offers'>('restaurants')
 
   useEffect(() => {
-    if (demoMode && !demoRole) router.replace('/auth/login?next=%2Fuser%2Ffavourites')
-  }, [demoMode, demoRole, router])
+    let active = true
+    fetch('/api/saved')
+      .then(async (response) => {
+        const data = await response.json()
+        if (!response.ok) throw new Error(data.error || 'Could not load saved items.')
+        if (active) setSaved(data as SavedResponse)
+      })
+      .catch((error: unknown) => toast.error(error instanceof Error ? error.message : 'Could not load saved items.'))
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [])
 
-  useEffect(() => {
-    setItems(mergeItems(initialItems, readSavedOfferSnapshots()))
-    setReady(true)
-  }, [initialItems])
-
-  async function remove(offerId: string) {
-    if (!demoMode && isDbOfferId(offerId)) {
-      await fetch(`/api/wishlist/${offerId}`, { method: 'DELETE' })
-    }
-
-    removeSavedOfferSnapshot(offerId)
-    const nextIds = readSavedOfferIds().filter((id) => id !== offerId)
-    writeSavedOfferIds(nextIds)
-    setItems((prev) => prev.filter((item) => item.offer_id !== offerId))
-    toast.success('Removed from saved')
+  async function removeRestaurant(restaurantId: string) {
+    const response = await fetch(`/api/restaurants/${encodeURIComponent(restaurantId)}/follow`, { method: 'DELETE' })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) return toast.error(data.error || 'Could not remove restaurant.')
+    setSaved((current) => ({ ...current, restaurants: current.restaurants.filter((row) => row.restaurant_id !== restaurantId) }))
+    toast.success('Restaurant removed from saved')
   }
 
-  if ((demoMode && !demoRole) || !ready) {
-    if (demoMode && !demoRole) {
-      return <p role="status" className="py-12 text-center text-base font-medium text-[var(--plum)]">Redirecting to sign in…</p>
-    }
-    return <InlineLoader label="Loading saved offers…" />
+  async function removeOffer(offerId: string) {
+    const response = await fetch(`/api/wishlist/${encodeURIComponent(offerId)}`, { method: 'DELETE' })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) return toast.error(data.error || 'Could not remove offer.')
+    setSaved((current) => ({ ...current, offers: current.offers.filter((row) => row.offer_id !== offerId) }))
+    toast.success('Offer removed from saved')
   }
 
-  if (items.length === 0) {
-    return (
-      <div className="text-center py-20 text-gray-400">
-        <div className="text-5xl mb-4">❤️</div>
-        <h2 className="font-bold text-gray-900 mb-2">No saved offers yet</h2>
-        <p className="text-sm mb-6">Tap the heart icon on any offer to save it here.</p>
-        <Link href="/user/offers" className="bg-red-600 text-white font-semibold px-6 py-3 rounded-xl hover:bg-red-700 transition-colors">
-          Browse Offers
-        </Link>
-      </div>
-    )
-  }
+  if (loading) return <InlineLoader label="Loading saved items…" />
 
   return (
-    <div>
-      <h1 className="text-xl font-black text-gray-900 mb-6">❤️ Saved Offers ({items.length})</h1>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {items.map(item => {
-          const offer = item.offers
-          if (!offer) return null
-          const discountPct = offer.original_price > 0
-            ? Math.ceil(100 - (offer.discounted_price / offer.original_price) * 100) : 0
-          const isLocalOnly = !isDbOfferId(offer.id)
-          const card = (
-            <>
-              <div className="relative h-36 bg-gray-100">
-                {offer.image_url || offer.restaurants?.cover_url ? (
-                  <img src={offer.image_url || offer.restaurants?.cover_url || ''} alt={offer.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center text-4xl">🍽️</div>
-                )}
-                {discountPct > 0 && (
-                  <div className="absolute top-2 right-2 bg-red-600 text-white text-xs font-black px-2 py-1 rounded-lg">{discountPct}% OFF</div>
-                )}
-              </div>
-              <div className="p-4">
-                <p className="text-xs text-gray-400 mb-1">{offer.restaurants?.name} · {offer.restaurants?.categories?.name}</p>
-                <h3 className="font-bold text-gray-900 text-sm mb-2 line-clamp-2">{offer.name}</h3>
-                <div className="flex items-center justify-between">
-                  <div>
-                    <span className="text-[var(--crimson)] font-semibold">Rs {offer.discounted_price}</span>
-                    {offer.original_price > 0 && <span className="text-gray-400 text-xs line-through ml-2">Rs {offer.original_price}</span>}
-                  </div>
-                </div>
-              </div>
-            </>
-          )
-          return (
-            <div key={item.id} className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden group">
-              {isLocalOnly ? (
-                <div>{card}</div>
-              ) : (
-                <Link href={`/user/offers/${offer.id}`}>{card}</Link>
-              )}
-              <div className="px-4 pb-4">
-                <button onClick={() => remove(offer.id)}
-                  className="w-full flex items-center justify-center gap-2 border border-red-200 text-red-500 text-sm py-2 rounded-xl hover:bg-red-50 transition-colors">
-                  <Trash2 size={14} /> Remove
-                </button>
-              </div>
-            </div>
-          )
-        })}
+    <section className="space-y-6">
+      <header>
+        <p className="esr-eyebrow">Your shortlist</p>
+        <h1 className="esr-serif mt-2 text-3xl font-normal sm:text-4xl">Saved</h1>
+      </header>
+      <div className="flex gap-2 border-b border-[var(--border)]" role="tablist" aria-label="Saved item types">
+        <button role="tab" aria-selected={tab === 'restaurants'} onClick={() => setTab('restaurants')} className="min-h-11 border-b-2 px-4 text-sm font-semibold aria-selected:border-[var(--crimson)] aria-selected:text-[var(--crimson)]">Restaurants ({saved.restaurants.length})</button>
+        <button role="tab" aria-selected={tab === 'offers'} onClick={() => setTab('offers')} className="min-h-11 border-b-2 px-4 text-sm font-semibold aria-selected:border-[var(--crimson)] aria-selected:text-[var(--crimson)]">Offers ({saved.offers.length})</button>
       </div>
-    </div>
+      {tab === 'restaurants' ? saved.restaurants.length === 0 ? (
+        <div className="rounded-3xl border border-dashed border-[var(--border)] bg-white/70 py-16 text-center text-[var(--muted)]">You have not saved any restaurants yet.</div>
+      ) : <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{saved.restaurants.map((row) => row.restaurants && (
+        <article key={row.restaurant_id} className="esr-card p-5">
+          <Link href={`/user/offers#restaurant/${encodeURIComponent(row.restaurant_id)}`} className="font-semibold text-[var(--plum)] hover:text-[var(--crimson)]">{row.restaurants.name}</Link>
+          <p className="mt-1 text-sm text-[var(--muted)]">{[row.restaurants.area, row.restaurants.city, row.restaurants.categories?.name].filter(Boolean).join(' · ') || row.restaurants.address}</p>
+          <button type="button" onClick={() => void removeRestaurant(row.restaurant_id)} className="mt-4 min-h-10 rounded-lg border border-[var(--border)] px-3 text-sm">Remove</button>
+        </article>
+      ))}</div> : saved.offers.length === 0 ? (
+        <div className="rounded-3xl border border-dashed border-[var(--border)] bg-white/70 py-16 text-center text-[var(--muted)]">You have not saved any offers yet.</div>
+      ) : <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{saved.offers.map((row) => row.offers && (
+        <article key={row.id} className="esr-card p-5">
+          <p className="text-xs text-[var(--muted)]">{row.offers.restaurants?.name} · {row.offers.restaurants?.categories?.name}</p>
+          <h2 className="mt-2 font-semibold text-[var(--plum)]">{row.offers.name}</h2>
+          <p className="mt-2 text-sm text-[var(--crimson)]">PKR {row.offers.discounted_price.toLocaleString()} {row.offers.original_price > 0 && <s className="ml-2 text-[var(--muted)]">PKR {row.offers.original_price.toLocaleString()}</s>}</p>
+          <div className="mt-4 flex items-center gap-3"><Link href={`/user/offers/${row.offers.id}`} className="min-h-10 rounded-lg bg-[var(--plum)] px-3 py-2 text-sm font-semibold text-white">View offer</Link><button type="button" onClick={() => void removeOffer(row.offer_id)} className="min-h-10 rounded-lg border border-[var(--border)] px-3 text-sm">Remove</button></div>
+        </article>
+      ))}</div>}
+    </section>
   )
 }

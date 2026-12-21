@@ -144,7 +144,7 @@ export default function UserNav({ profile }: Props) {
 
   const isDiscover = pathname === '/user/offers'
   const isFeed = pathname.startsWith('/user/foodies-feed')
-  const isFavourites = pathname.startsWith('/user/favourites')
+  const isFavourites = pathname.startsWith('/user/saved') || pathname.startsWith('/user/favourites')
   const isLoginPage = pathname.startsWith('/auth/login')
   const isSignupPage = pathname.startsWith('/auth/signup')
 
@@ -187,13 +187,13 @@ export default function UserNav({ profile }: Props) {
                 Foodie Feed
               </Link>
               <Link
-                href="/user/favourites"
+                href="/user/saved"
                 aria-current={isFavourites ? 'page' : undefined}
                 className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-semibold transition-colors ${
                   isFavourites ? 'text-[var(--crimson)]' : 'text-[var(--plum)] hover:bg-[var(--surface-muted)]'
                 }`}
               >
-                <Heart aria-hidden="true" size={16} /> Saved offers
+                <Heart aria-hidden="true" size={16} /> Saved
               </Link>
             </nav>}
           </div>
@@ -372,12 +372,12 @@ export default function UserNav({ profile }: Props) {
                     <MessageSquare aria-hidden="true" size={18} /> Foodie Feed
                   </Link>
                   <Link
-                    href="/user/favourites"
+                    href="/user/saved"
                     aria-current={isFavourites ? 'page' : undefined}
                     onClick={() => setMobileMenuOpen(false)}
                     className="flex min-h-11 items-center gap-3 rounded-xl px-3 font-semibold text-[var(--plum)] hover:bg-white"
                   >
-                    <Heart aria-hidden="true" size={18} /> Saved offers
+                    <Heart aria-hidden="true" size={18} /> Saved
                   </Link>
                 </>
               )}

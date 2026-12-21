@@ -456,10 +456,10 @@ export default function ProfileClient({ profile, reviews, redemptions, demoMode 
               My discounts <ArrowRight aria-hidden="true" size={15} />
             </Link>
             <Link
-              href="/user/favourites"
+              href="/user/saved"
               className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-[var(--border)] bg-white px-4 text-sm font-medium text-[var(--plum)] hover:bg-[var(--surface-muted)]"
             >
-              Saved offers <ArrowRight aria-hidden="true" size={15} />
+              Saved <ArrowRight aria-hidden="true" size={15} />
             </Link>
           </div>
         </section>}

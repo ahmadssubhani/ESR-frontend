@@ -241,7 +241,6 @@ export async function toggleSaveOffer(userId: string, offerId: string, isSaved: 
   } else {
     return await supabase
       .from('user_offers')
-      // @ts-ignore - bypasses strict TypeScript constraints if database.ts defines user_offers insert restrictively
       .insert({ user_id: userId, offer_id: offerId })
   }
 }

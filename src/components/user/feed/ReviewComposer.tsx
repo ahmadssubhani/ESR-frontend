@@ -21,17 +21,14 @@ export default function ReviewComposer({ restaurants, currentUser, onClose, onPo
   const [offerId, setOfferId] = useState('')
   const [rating, setRating] = useState(5)
   const [comment, setComment] = useState('')
+  const [tagsInput, setTagsInput] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [loading, setLoading] = useState(false)
 
   useEffect(() => {
-    if (demoMode) return
-    if (!restaurantId) {
-      setOffers([])
-      setOfferId('')
-      return
-    }
-    fetch(`/api/offers/by-restaurant/${restaurantId}`)
+    if (demoMode || !restaurantId) return
+    const controller = new AbortController()
+    fetch(`/api/offers/by-restaurant/${restaurantId}`, { signal: controller.signal })
       .then((res) => res.json())
       .then((data) => {
         const list = Array.isArray(data)
@@ -40,7 +37,8 @@ export default function ReviewComposer({ restaurants, currentUser, onClose, onPo
         setOffers(list)
         setOfferId('')
       })
-      .catch(() => setOffers([]))
+      .catch(() => { if (!controller.signal.aborted) setOffers([]) })
+    return () => controller.abort()
   }, [restaurantId, demoMode])
 
   async function submit() {
@@ -79,13 +77,12 @@ export default function ReviewComposer({ restaurants, currentUser, onClose, onPo
       let images: string[] = []
       if (file) {
         const supabase = createClient()
-        const ext = file.name.split('.').pop() || 'jpg'
-        const path = `feed/${Date.now()}.${ext}`
+        const path = `${currentUser.id}/${Date.now()}-${file.name}`
         const { error } = await supabase.storage.from('review-images').upload(path, file, {
           contentType: file.type || 'image/jpeg',
           upsert: true,
         })
-        if (error) throw new Error(error.message)
+        if (error) throw new Error(`Could not upload review image: ${error.message}`)
         const {
           data: { publicUrl },
         } = supabase.storage.from('review-images').getPublicUrl(path)
@@ -104,6 +101,7 @@ export default function ReviewComposer({ restaurants, currentUser, onClose, onPo
           rating_ambiance: rating,
           rating_quality: rating,
           rating_money_value: rating,
+          tags: tagsInput.split(',').map((tag) => tag.trim()).filter(Boolean).slice(0, 10),
           images,
         }),
       })
@@ -198,6 +196,15 @@ export default function ReviewComposer({ restaurants, currentUser, onClose, onPo
           rows={4}
           placeholder="How was the food, vibe, and value?"
           className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
+        />
+
+        <input
+          type="text"
+          value={tagsInput}
+          onChange={(e) => setTagsInput(e.target.value)}
+          aria-label="Review tags"
+          placeholder="Tags, separated by commas (e.g. spicy, family friendly)"
+          className="mt-2 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
         />
 
         <label className="mt-3 block text-xs font-bold text-red-600 cursor-pointer">

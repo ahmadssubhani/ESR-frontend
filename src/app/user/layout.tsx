@@ -32,7 +32,7 @@ export default async function UserLayout({ children }: { children: React.ReactNo
           {[
             { href: '/user/offers', label: 'Offers', icon: '🏷️' },
             { href: '/user/popular', label: 'Popular', icon: '⭐' },
-            { href: '/user/favourites', label: 'Saved', icon: '❤️' },
+            { href: '/user/saved', label: 'Saved', icon: '❤️' },
             { href: '/user/profile', label: 'Profile', icon: '👤' },
           ].map(tab => (
             <Link key={tab.href} href={tab.href} className="flex min-h-14 flex-1 flex-col items-center justify-center py-2 text-[var(--muted)] transition-colors hover:text-[var(--crimson)]">
