@@ -20,7 +20,7 @@ const TTL_MS = 45_000
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams
   const q = (params.get('q') || '').trim().slice(0, 60)
-  if (q.length < 2) return NextResponse.json({ suggestions: [] })
+  if (q.length < 1) return NextResponse.json({ suggestions: [] })
   const citySlug = params.get('city') || ''
   const city = citySlug ? getCity(citySlug) : null
   const lat = Number(params.get('lat'))

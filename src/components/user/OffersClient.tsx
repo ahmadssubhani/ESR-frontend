@@ -350,7 +350,7 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
 
   useEffect(() => {
     const query = searchInput.trim()
-    if (query.length < 2) {
+    if (query.length < 1) {
       return
     }
     const controller = new AbortController()
@@ -914,12 +914,12 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
                 type="search"
                 role="combobox"
                 aria-autocomplete="list"
-                aria-expanded={suggestionsOpen && searchInput.trim().length >= 2}
+                aria-expanded={suggestionsOpen && searchInput.trim().length >= 1}
                 aria-controls="restaurant-search-suggestions"
                 aria-activedescendant={activeSuggestionIndex >= 0 ? `restaurant-suggestion-${activeSuggestionIndex}` : undefined}
                 value={searchInput}
                 onFocus={() => {
-                  if (searchInput.trim().length >= 2) {
+                  if (searchInput.trim().length >= 1) {
                     setSuggestionsOpen(true)
                     if (suggestions.length) setActiveSuggestionIndex(0)
                   }
@@ -930,8 +930,8 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
                 }}
                 onChange={(e) => {
                   setSearchInput(e.target.value)
-                  setSuggestionsOpen(e.target.value.trim().length >= 2)
-                  if (e.target.value.trim().length < 2) setSuggestions([])
+                  setSuggestionsOpen(e.target.value.trim().length >= 1)
+                  if (e.target.value.trim().length < 1) setSuggestions([])
                 }}
                 onKeyDown={(event) => {
                   if (event.key === 'ArrowDown' && suggestions.length) {
@@ -950,9 +950,9 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
                   }
                 }}
                 placeholder="Search restaurants or dishes (e.g. biryani, kababjees)"
-                className={`min-h-12 w-full border-0 bg-transparent px-3.5 py-2.5 text-base font-normal text-[var(--foreground)] placeholder:text-[var(--muted)] focus:outline-none focus-visible:!outline-none focus-visible:ring-0 ${suggestionsOpen && searchInput.trim().length >= 2 ? 'rounded-t-xl rounded-b-none' : 'rounded-xl'}`}
+                className={`min-h-12 w-full border-0 bg-transparent px-3.5 py-2.5 text-base font-normal text-[var(--foreground)] placeholder:text-[var(--muted)] focus:outline-none focus-visible:!outline-none focus-visible:ring-0 ${suggestionsOpen && searchInput.trim().length >= 1 ? 'rounded-t-xl rounded-b-none' : 'rounded-xl'}`}
               />
-              {suggestionsOpen && searchInput.trim().length >= 2 && (
+              {suggestionsOpen && searchInput.trim().length >= 1 && (
                 <ul id="restaurant-search-suggestions" role="listbox" aria-label="Search suggestions" className="absolute left-0 top-[calc(100%-6px)] z-50 w-full overflow-hidden rounded-b-xl border border-[var(--border)] bg-white shadow-lg">
                   {suggestionsLoading && <li role="status" aria-label="Searching" className="h-0.5 w-full animate-pulse bg-[var(--crimson)]" />}
                   {!suggestionsLoading && suggestions.length === 0 ? (
