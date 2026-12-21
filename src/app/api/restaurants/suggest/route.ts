@@ -3,6 +3,7 @@ import { getCity } from '@/lib/cities'
 import { getRestaurantFinderKey, primaryFsqCategoryLabel, searchFoursquarePlaces } from '@/lib/foursquare'
 import { createServiceClient } from '@/lib/supabase/server'
 import { WEBSITE_NEARBY_RADIUS_M, distanceMeters } from '@/lib/geo'
+import { escapeIlike, loadRestaurantSearchRows, normalizeRestaurantQuery, rankRestaurantMatches, restaurantMatchesQuery } from '@/lib/restaurant-search'
 
 type Suggestion = {
   id: string
@@ -19,7 +20,7 @@ const TTL_MS = 45_000
 
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams
-  const q = (params.get('q') || '').trim().slice(0, 60)
+  const q = normalizeRestaurantQuery((params.get('q') || '').slice(0, 60))
   if (q.length < 1) return NextResponse.json({ suggestions: [] })
   const citySlug = params.get('city') || ''
   const city = citySlug ? getCity(citySlug) : null
@@ -32,15 +33,18 @@ export async function GET(request: NextRequest) {
   if (hit && hit.expires > Date.now()) return NextResponse.json({ suggestions: hit.results }, { headers: { 'Cache-Control': 'public, s-maxage=45' } })
 
   const supabase = createServiceClient()
-  let restaurantQuery = supabase.from('restaurants')
-    .select('id, name, city, area, address, category_names, cuisine, lat, lng')
-    .eq('is_active', true).limit(300)
-  if (city) restaurantQuery = restaurantQuery.ilike('city', city.name)
-  const [restaurantsResult, dishesResult] = await Promise.all([
-    restaurantQuery,
-    supabase.from('menu_items').select('id, name, restaurant_id').eq('available', true).ilike('name', `%${q}%`).limit(8),
+  const databaseSearch = await loadRestaurantSearchRows<{
+    id: string; name: string; city: string | null; area: string | null; address: string | null
+    category_names: string[] | null; cuisine: string | null; lat: number | null; lng: number | null; rating: number | null
+  }>(supabase, 'id, name, city, area, address, category_names, cuisine, lat, lng, rating', {
+    query: q, city: hasCoords ? null : city?.name, lat: hasCoords ? lat : city?.lat,
+    lng: hasCoords ? lng : city?.lng, radiusM: hasCoords ? WEBSITE_NEARBY_RADIUS_M : null,
+    limit: 2000,
+  })
+  if (databaseSearch.error) return NextResponse.json({ error: databaseSearch.error }, { status: 503 })
+  const [dishesResult] = await Promise.all([
+    supabase.from('menu_items').select('id, name, restaurant_id').eq('available', true).ilike('name', `%${escapeIlike(q)}%`).limit(8),
   ])
-  if (restaurantsResult.error) return NextResponse.json({ error: restaurantsResult.error.message }, { status: 500 })
   if (dishesResult.error) console.error('Restaurant suggestions: menu lookup failed:', dishesResult.error.message)
 
   const inLocation = (row: { lat: number | null; lng: number | null; city: string | null }) => {
@@ -48,11 +52,9 @@ export async function GET(request: NextRequest) {
     if (!hasCoords) return true
     return row.lat != null && row.lng != null && distanceMeters(lat, lng, row.lat, row.lng) <= WEBSITE_NEARBY_RADIUS_M
   }
-  const restaurants = (restaurantsResult.data || []).filter(inLocation)
+  const restaurants = rankRestaurantMatches(databaseSearch.rows.filter(inLocation), q, hasCoords ? { lat, lng } : city ? { lat: city.lat, lng: city.lng } : null)
   const suggestions: Suggestion[] = []
-  const qLower = q.toLowerCase()
   for (const row of restaurants) {
-    if (!row.name.toLowerCase().includes(qLower)) continue
     suggestions.push({
       id: `restaurant:${row.id}`, kind: 'restaurant', name: row.name,
       subtitle: [row.area, row.city, row.category_names?.[0]].filter(Boolean).join(' · ') || 'Restaurant',
@@ -69,31 +71,38 @@ export async function GET(request: NextRequest) {
   const categoryNames = new Set<string>()
   for (const row of restaurants) {
     for (const name of [...(row.category_names || []), row.cuisine || '']) {
-      if (name && name.toLowerCase().includes(qLower)) categoryNames.add(name)
+      if (name && normalizeRestaurantQuery(name).includes(q)) categoryNames.add(name)
     }
   }
   for (const name of categoryNames) suggestions.push({ id: `category:${name}`, kind: 'category', name, subtitle: 'Cuisine or category', term: name })
 
-  if (suggestions.length < 4) {
+  const databaseRestaurantCount = suggestions.filter((item) => item.kind === 'restaurant').length
+  if (databaseRestaurantCount < 8) {
     const apiKey = getRestaurantFinderKey()
     if (apiKey) {
       const fsq = await searchFoursquarePlaces({
-        apiKey, query: q, limit: Math.min(8, 8 - suggestions.length),
+        apiKey, query: q, limit: Math.min(8, 8 - databaseRestaurantCount),
         ...(city
           ? { lat: city.lat, lng: city.lng, radiusM: city.radiusM }
           : hasCoords
             ? { lat, lng, radiusM: WEBSITE_NEARBY_RADIUS_M }
             : {}),
-        timeoutMs: 3500,
+        timeoutMs: 8000,
       })
       if (fsq.ok) {
         for (const place of fsq.results) {
-          if (!place.fsq_place_id || suggestions.some((item) => item.id === `restaurant:${place.fsq_place_id}`)) continue
           const category = primaryFsqCategoryLabel(place.categories)
           const placeName = place.name?.trim()
-          if (!placeName) continue
+          if (!placeName || !restaurantMatchesQuery({ name: placeName, category, cuisine: category }, q)) continue
+          const roundedLat = place.latitude == null ? '' : place.latitude.toFixed(3)
+          const roundedLng = place.longitude == null ? '' : place.longitude.toFixed(3)
+          const identity = place.fsq_place_id || `${placeName.toLowerCase()}|${roundedLat}|${roundedLng}`
+          if (suggestions.some((item) => item.id === `restaurant:${identity}` || (
+            item.kind === 'restaurant' && item.name.toLowerCase() === placeName.toLowerCase() &&
+            item.restaurant?.lat?.toFixed(3) === roundedLat && item.restaurant?.lng?.toFixed(3) === roundedLng
+          ))) continue
           suggestions.push({
-            id: `restaurant:${place.fsq_place_id}`, kind: 'restaurant', name: placeName,
+            id: `restaurant:${identity}`, kind: 'restaurant', name: placeName,
             subtitle: [place.location?.locality, category].filter(Boolean).join(' · ') || category,
             term: placeName, restaurantId: place.fsq_place_id,
             restaurant: { name: placeName, city: place.location?.locality || city?.name || null, area: null, address: place.location?.formatted_address || place.location?.address || null, category_names: [category], lat: place.latitude ?? null, lng: place.longitude ?? null },
@@ -102,7 +111,8 @@ export async function GET(request: NextRequest) {
       }
     }
   }
-  const results = suggestions.slice(0, 8)
+  const restaurantSuggestions = rankRestaurantMatches(suggestions.filter((item) => item.kind === 'restaurant'), q)
+  const results = [...restaurantSuggestions, ...suggestions.filter((item) => item.kind !== 'restaurant')].slice(0, 8)
   cache.set(key, { expires: Date.now() + TTL_MS, results })
   return NextResponse.json({ suggestions: results }, { headers: { 'Cache-Control': 'public, s-maxage=45' } })
 }

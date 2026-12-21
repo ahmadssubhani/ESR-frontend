@@ -20,6 +20,7 @@ import {
   type FsqPlace,
 } from '@/lib/foursquare'
 import { createServiceClient } from '@/lib/supabase/server'
+import { loadRestaurantSearchRows, normalizeRestaurantQuery, rankRestaurantMatches, restaurantMatchesQuery } from '@/lib/restaurant-search'
 
 /**
  * GET /api/restaurants/search
@@ -66,8 +67,10 @@ type CatalogRow = {
   city: string | null
   area: string | null
   category_names: string[] | null
+  cuisine?: string | null
   lat: number | null
   lng: number | null
+  rating: number | null
   geoapify_place_id: string | null
   cover_url: string | null
   tags: string[] | null
@@ -215,18 +218,8 @@ function matchCatalog(id: string, name: string, lat: number, lng: number, catalo
 }
 
 function matchesCatalogFilter(restaurant: CatalogRow, query: string, category: ReturnType<typeof getCategory>) {
-  const hay = [
-    restaurant.name,
-    restaurant.address || '',
-    restaurant.city || '',
-    restaurant.area || '',
-    ...(restaurant.category_names || []),
-    ...(restaurant.tags || []),
-  ]
-    .join(' ')
-    .toLowerCase()
-
-  if (query) return hay.includes(query)
+  if (query) return restaurantMatchesQuery(restaurant, query)
+  const hay = [restaurant.name, restaurant.address || '', restaurant.city || '', restaurant.area || '', ...(restaurant.category_names || []), ...(restaurant.tags || [])].join(' ').toLowerCase()
   if (category?.keywords) return category.keywords.some((keyword) => hay.includes(keyword))
   if (category?.slug === 'cafe') return hay.includes('cafe') || hay.includes('coffee')
   if (category?.slug === 'fast-food') return hay.includes('fast food') || hay.includes('fast_food')
@@ -285,7 +278,7 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  const q = (sp.get('q') || '').trim().slice(0, 60)
+  const q = normalizeRestaurantQuery((sp.get('q') || '').slice(0, 60))
   const category = getCategory(sp.get('category'))
   const cursor = (sp.get('pageToken') || '').trim() || null
 
@@ -340,12 +333,23 @@ export async function GET(request: NextRequest) {
     return { ok: true, results: collected, nextCursor }
   }
 
+  const catalogPromise = q
+    ? loadRestaurantSearchRows<CatalogRow>(createServiceClient(), 'id, name, address, city, area, category_names, cuisine, lat, lng, rating, geoapify_place_id, cover_url, tags, offers(id, name, description, original_price, discounted_price, image_url, valid_from, valid_till, minimum_bill, maximum_saving, approval_status, is_redeemable, is_bumper, status, created_at, updated_at)', {
+        query: normalizeRestaurantQuery(q), city: hasCoords ? null : cityName, lat: hasCoords ? centre.lat : citySlug ? centre.lat : null,
+        lng: hasCoords ? centre.lng : citySlug ? centre.lng : null, radiusM: hasCoords ? radiusM : null, limit: 10000,
+      }).then(({ rows, error }) => {
+        if (error) { console.error('search: shared restaurant lookup failed', error); return null }
+        return rows
+      })
+    : loadCatalog(centre.lat, centre.lng, radiusM, hasCoords ? null : cityName)
+  const catalogLoad = q ? catalogPromise : withTimeout(catalogPromise, CATALOG_TIMEOUT_MS, null)
+
   const [out, catalogOrNull] = await Promise.all([
     fetchAllInRadius().then((r) => {
       searchMs = Date.now() - t0
       return r
     }),
-    withTimeout(loadCatalog(centre.lat, centre.lng, radiusM, hasCoords ? null : cityName), CATALOG_TIMEOUT_MS, null).then((r) => {
+    catalogLoad.then((r) => {
       catalogMs = Date.now() - t0
       return r
     }),
@@ -371,13 +375,16 @@ export async function GET(request: NextRequest) {
     }
 
     const name = place.name?.trim() || formatFsqAddress(place.location) || 'Restaurant'
+    if (q && !restaurantMatchesQuery({ name, cuisine: fsqCuisineLabel(place.categories), category: primaryFsqCategoryLabel(place.categories) }, q)) return []
     const exactDistanceM = hasCoords ? distanceMeters(centre.lat, centre.lng, lat, lng) : undefined
     if (exactDistanceM !== undefined && exactDistanceM > radiusM) return []
     const distanceM = exactDistanceM === undefined ? undefined : Math.round(exactDistanceM)
 
     const id = place.fsq_place_id || `${normalizeRestaurantName(name)}-${lat.toFixed(5)}-${lng.toFixed(5)}`
-    if (seen.has(id)) return []
+    const identity = `${normalizeRestaurantQuery(name)}|${lat.toFixed(3)}|${lng.toFixed(3)}`
+    if (seen.has(id) || seen.has(identity)) return []
     seen.add(id)
+    seen.add(identity)
 
     const match = matchCatalog(id, name, lat, lng, catalog)
     if (match) matchedCatalogIds.add(match.id)
@@ -391,7 +398,7 @@ export async function GET(request: NextRequest) {
         lat,
         lng,
         distanceM,
-        rating: null,
+        rating: match?.rating ?? null,
         ratingCount: null,
         category: primaryFsqCategoryLabel(place.categories),
         cuisine: fsqCuisineLabel(place.categories),
@@ -406,7 +413,7 @@ export async function GET(request: NextRequest) {
     for (const restaurant of catalog) {
       if (
         matchedCatalogIds.has(restaurant.id) ||
-        !matchesCatalogFilter(restaurant, q.toLowerCase(), category)
+        (!q && !matchesCatalogFilter(restaurant, q, category))
       ) {
         continue
       }
@@ -426,8 +433,10 @@ export async function GET(request: NextRequest) {
       }
 
       const id = `catalog-${restaurant.id}`
-      if (seen.has(id)) continue
+      const identity = `${normalizeRestaurantQuery(restaurant.name)}|${restaurant.lat?.toFixed(3) || ''}|${restaurant.lng?.toFixed(3) || ''}`
+      if (seen.has(id) || seen.has(identity)) continue
       seen.add(id)
+      seen.add(identity)
       results.push({
         id,
         name: restaurant.name,
@@ -437,7 +446,7 @@ export async function GET(request: NextRequest) {
         lat: restaurant.lat,
         lng: restaurant.lng,
         distanceM: exactDistanceM === undefined ? undefined : Math.round(exactDistanceM),
-        rating: null,
+        rating: restaurant.rating ?? null,
         ratingCount: null,
         category: 'restaurant',
         cuisine: restaurant.category_names?.[0] ?? null,
@@ -449,13 +458,17 @@ export async function GET(request: NextRequest) {
   }
 
   // In near-me mode sort strictly ascending by distance; in city mode keep partner offers first.
-  results.sort((a, b) =>
-    hasCoords
-      ? (a.distanceM ?? 0) - (b.distanceM ?? 0)
-      : Number(Boolean(b.offer)) - Number(Boolean(a.offer)) ||
-        Number(Boolean(b.restaurantId)) - Number(Boolean(a.restaurantId)) ||
-        (a.distanceM ?? 0) - (b.distanceM ?? 0)
-  )
+  if (q) {
+    results.splice(0, results.length, ...rankRestaurantMatches(results, q, centre))
+  } else {
+    results.sort((a, b) =>
+      hasCoords
+        ? (a.distanceM ?? 0) - (b.distanceM ?? 0)
+        : Number(Boolean(b.offer)) - Number(Boolean(a.offer)) ||
+          Number(Boolean(b.restaurantId)) - Number(Boolean(a.restaurantId)) ||
+          (a.distanceM ?? 0) - (b.distanceM ?? 0)
+    )
+  }
 
   return NextResponse.json(
     {

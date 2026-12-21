@@ -231,10 +231,15 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
   const [searchInput, setSearchInput] = useState<string>('')
   const [debouncedQuery, setDebouncedQuery] = useState<string>('')
   const [suggestions, setSuggestions] = useState<SearchSuggestion[]>([])
+  const [suggestionsKey, setSuggestionsKey] = useState('')
+  const [suggestionsError, setSuggestionsError] = useState<string | null>(null)
   const [suggestionsLoading, setSuggestionsLoading] = useState(false)
   const [suggestionsOpen, setSuggestionsOpen] = useState(false)
   const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1)
   const searchBoxRef = useRef<HTMLDivElement>(null)
+  const currentSuggestionsKey = `${searchInput.trim().replace(/\s+/g, ' ')}|${selectedCity}|${location?.lat ?? ''}|${location?.lng ?? ''}`
+  const currentSuggestions = suggestionsKey === currentSuggestionsKey ? suggestions : []
+  const currentSuggestionsLoading = searchInput.trim().length >= 1 && (suggestionsLoading || suggestionsKey !== currentSuggestionsKey)
 
   const activeCategory = tabParam === 'saved' ? 'saved' : 'all'
   const selectedCityName = CITIES.find((city) => city.slug === selectedCity)?.name || ''
@@ -349,14 +354,13 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
   }, [searchInput])
 
   useEffect(() => {
-    const query = searchInput.trim()
+    const query = searchInput.trim().replace(/\s+/g, ' ')
     if (query.length < 1) {
       return
     }
     const controller = new AbortController()
     const timer = window.setTimeout(async () => {
       setSuggestionsLoading(true)
-      setSuggestionsOpen(true)
       setActiveSuggestionIndex(-1)
       const params = new URLSearchParams({ q: query })
       if (selectedCity) params.set('city', selectedCity)
@@ -365,17 +369,21 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
         params.set('lng', String(location.lng))
       }
       try {
+        setSuggestionsError(null)
         const response = await fetch(`/api/restaurants/suggest?${params}`, { signal: controller.signal })
         const data = await response.json()
         if (!response.ok) throw new Error(data.error || 'Could not load suggestions.')
         if (!controller.signal.aborted) {
           const nextSuggestions = Array.isArray(data.suggestions) ? data.suggestions : []
           setSuggestions(nextSuggestions)
+          setSuggestionsKey(`${query}|${selectedCity}|${location?.lat ?? ''}|${location?.lng ?? ''}`)
           setActiveSuggestionIndex(nextSuggestions.length > 0 ? 0 : -1)
         }
       } catch (error) {
         if (!controller.signal.aborted) {
           setSuggestions([])
+          setSuggestionsKey(`${query}|${selectedCity}|${location?.lat ?? ''}|${location?.lng ?? ''}`)
+          setSuggestionsError(error instanceof Error ? error.message : 'Could not load suggestions.')
           console.error('Could not load search suggestions:', error)
         }
       } finally {
@@ -921,7 +929,7 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
                 onFocus={() => {
                   if (searchInput.trim().length >= 1) {
                     setSuggestionsOpen(true)
-                    if (suggestions.length) setActiveSuggestionIndex(0)
+                    if (currentSuggestions.length) setActiveSuggestionIndex(0)
                   }
                 }}
                 onBlur={() => {
@@ -931,19 +939,24 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
                 onChange={(e) => {
                   setSearchInput(e.target.value)
                   setSuggestionsOpen(e.target.value.trim().length >= 1)
-                  if (e.target.value.trim().length < 1) setSuggestions([])
+                  if (e.target.value.trim().length < 1) {
+                    setSuggestions([])
+                    setSuggestionsKey('')
+                    setSuggestionsError(null)
+                    setSuggestionsLoading(false)
+                  }
                 }}
                 onKeyDown={(event) => {
-                  if (event.key === 'ArrowDown' && suggestions.length) {
+                  if (event.key === 'ArrowDown' && currentSuggestions.length) {
                     event.preventDefault()
                     setSuggestionsOpen(true)
-                    setActiveSuggestionIndex((index) => Math.min(index + 1, suggestions.length - 1))
-                  } else if (event.key === 'ArrowUp' && suggestions.length) {
+                    setActiveSuggestionIndex((index) => Math.min(index + 1, currentSuggestions.length - 1))
+                  } else if (event.key === 'ArrowUp' && currentSuggestions.length) {
                     event.preventDefault()
                     setActiveSuggestionIndex((index) => Math.max(index - 1, 0))
                   } else if (event.key === 'Enter' && suggestionsOpen && activeSuggestionIndex >= 0) {
                     event.preventDefault()
-                    chooseSuggestion(suggestions[activeSuggestionIndex])
+                    chooseSuggestion(currentSuggestions[activeSuggestionIndex])
                   } else if (event.key === 'Escape') {
                     setSuggestionsOpen(false)
                     setActiveSuggestionIndex(-1)
@@ -954,10 +967,12 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
               />
               {suggestionsOpen && searchInput.trim().length >= 1 && (
                 <ul id="restaurant-search-suggestions" role="listbox" aria-label="Search suggestions" className="absolute left-0 top-[calc(100%-6px)] z-50 w-full overflow-hidden rounded-b-xl border border-[var(--border)] bg-white shadow-lg">
-                  {suggestionsLoading && <li role="status" aria-label="Searching" className="h-0.5 w-full animate-pulse bg-[var(--crimson)]" />}
-                  {!suggestionsLoading && suggestions.length === 0 ? (
+                  {currentSuggestionsLoading && <li role="status" aria-label="Searching" className="h-0.5 w-full animate-pulse bg-[var(--crimson)]" />}
+                  {!currentSuggestionsLoading && suggestionsError ? (
+                    <li role="status" className="flex min-h-11 items-center px-3.5 text-sm text-[var(--muted)]">{suggestionsError}</li>
+                  ) : !currentSuggestionsLoading && currentSuggestions.length === 0 ? (
                     <li role="status" className="flex min-h-11 items-center px-3.5 text-sm text-[var(--muted)]">No matches for &apos;{searchInput.trim()}&apos;</li>
-                  ) : suggestions.map((suggestion, index) => {
+                  ) : currentSuggestions.map((suggestion, index) => {
                     const SuggestionIcon = suggestion.kind === 'restaurant' ? Store : suggestion.kind === 'category' ? Tag : SearchIcon
                     const nameParts = suggestionTextParts(suggestion.name, searchInput)
                     return (
@@ -974,6 +989,20 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
                       </li>
                     )
                   })}
+                  {!currentSuggestionsLoading && !suggestionsError && (
+                    <li role="option" aria-selected="false">
+                      <button type="button" onMouseDown={(event) => {
+                        event.preventDefault()
+                        const query = searchInput.trim().replace(/\s+/g, ' ')
+                        setSuggestionsOpen(false)
+                        setActiveSuggestionIndex(-1)
+                        setSearchInput(query)
+                        setDebouncedQuery(query)
+                      }} className="flex min-h-11 w-full items-center border-t border-[var(--border)] px-3.5 text-left text-sm text-[var(--muted)] hover:bg-[var(--surface-muted)]">
+                        See all results for &apos;{searchInput.trim()}&apos;
+                      </button>
+                    </li>
+                  )}
                 </ul>
               )}
             </div>
