@@ -1,16 +1,16 @@
 /**
- * Fills accurate venue coordinates, address, geoapify_place_id, phone_number,
- * website and opening_hours for restaurants in Supabase using Geoapify.
+ * Fills accurate venue coordinates, address, phone_number and website
+ * for restaurants in Supabase using `restaurant-finder-key` (Foursquare Places API).
  *
- * Unlike plain address geocoding, this script ONLY stores lat/lng when Geoapify
- * returns a verified venue POI matching the restaurant name — never a street,
- * neighbourhood or city centroid (which otherwise causes restaurants kilometres
- * apart to share the exact same lat/lng inside the 500 m nearby filter).
+ * Only stores lat/lng when Foursquare returns a verified venue matching the
+ * restaurant name (full token match, never partial substrings or city centroids).
  *
  * Run (server-side only):
  *   npx tsx scripts/enrich-restaurants-geoapify.ts                 # enrich rows missing lat/lng
  *   npx tsx scripts/enrich-restaurants-geoapify.ts --reset-review  # clear imprecise needs_review coords & re-enrich
  *   npx tsx scripts/enrich-restaurants-geoapify.ts --all           # re-enrich every row
+ *
+ * Env: restaurant-finder-key, NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
  */
 import dotenv from 'dotenv'
 dotenv.config({ path: '.env.local' })
@@ -18,13 +18,20 @@ dotenv.config({ path: '.env.local' })
 import { createClient } from '@supabase/supabase-js'
 import { getCity } from '../src/lib/cities'
 import { normalizeRestaurantName } from '../src/lib/geo'
+import {
+  FSQ_FOOD_CATEGORY_ID,
+  formatFsqAddress,
+  getRestaurantFinderKey,
+  searchFoursquarePlaces,
+  type FsqPlace,
+} from '../src/lib/foursquare'
 
-const GEO = process.env.GEOAPIFY_API_KEY
+const FINDER_KEY = getRestaurantFinderKey()
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY
 
-if (!GEO || !SUPABASE_URL || !SERVICE_KEY) {
-  console.error('Missing GEOAPIFY_API_KEY, NEXT_PUBLIC_SUPABASE_URL, or SUPABASE_SERVICE_ROLE_KEY in .env.local')
+if (!FINDER_KEY || !SUPABASE_URL || !SERVICE_KEY) {
+  console.error('Missing restaurant-finder-key, NEXT_PUBLIC_SUPABASE_URL, or SUPABASE_SERVICE_ROLE_KEY in .env.local')
   process.exit(1)
 }
 
@@ -42,22 +49,6 @@ const clean = (s?: string | null) =>
     .split(/[\/,]/)[0]
     .trim()
 
-type GeoFeature = {
-  properties?: {
-    name?: string
-    formatted?: string
-    address_line1?: string
-    suburb?: string
-    district?: string
-    lat?: number
-    lon?: number
-    place_id?: string
-    result_type?: string
-    rank?: { confidence?: number }
-    datasource?: { raw?: Record<string, unknown> }
-  }
-}
-
 function namesMatch(expectedName: string, candidateName: string | null | undefined) {
   const expected = normalizeRestaurantName(expectedName)
   const candidate = normalizeRestaurantName(candidateName || '')
@@ -68,7 +59,6 @@ function namesMatch(expectedName: string, candidateName: string | null | undefin
   const candidateWords = candidate.split(' ').filter(Boolean)
   if (expectedWords.length === 0 || candidateWords.length === 0) return false
 
-  // Require full token containment (never partial mid-word matches like "yani" in "biryani")
   const candidateSet = new Set(candidateWords)
   const expectedSet = new Set(expectedWords)
   const allExpectedInCandidate = expectedWords.every((w) => candidateSet.has(w))
@@ -79,91 +69,40 @@ function namesMatch(expectedName: string, candidateName: string | null | undefin
   return false
 }
 
-function candidateNameOf(p: GeoFeature['properties']) {
-  const rawName = p?.datasource?.raw?.['name:en']
-  return (
-    (typeof rawName === 'string' && rawName.trim()) ||
-    p?.name ||
-    p?.address_line1 ||
-    ''
-  )
-}
-
-async function findViaPlaces(name: string, area: string | null, city: string | null) {
+async function findPlace(name: string, area: string | null, city: string | null): Promise<FsqPlace | null> {
   const cityInfo = getCity(city)
-  if (!cityInfo) return null
+  const near =
+    !cityInfo && city && !['Unknown', 'Pakistan'].includes(city)
+      ? `${city}, Pakistan`
+      : !cityInfo
+        ? 'Pakistan'
+        : undefined
 
-  const url =
-    `https://api.geoapify.com/v2/places` +
-    `?categories=catering,commercial.food_and_drink` +
-    `&name=${encodeURIComponent(clean(name))}` +
-    `&filter=circle:${cityInfo.lng},${cityInfo.lat},${cityInfo.radiusM}` +
-    `&limit=5&lang=en&apiKey=${encodeURIComponent(GEO!)}`
-
-  const res = await fetch(url)
-  if (!res.ok) return null
-  const json = (await res.json()) as { features?: GeoFeature[] }
-  const features = (json.features || []).filter((f) => {
-    const p = f.properties
-    return p && typeof p.lat === 'number' && typeof p.lon === 'number' && namesMatch(name, candidateNameOf(p))
+  const res = await searchFoursquarePlaces({
+    apiKey: FINDER_KEY!,
+    lat: cityInfo?.lat,
+    lng: cityInfo?.lng,
+    radiusM: cityInfo?.radiusM,
+    near,
+    query: clean(name),
+    fsqCategoryIds: [FSQ_FOOD_CATEGORY_ID],
+    limit: 5,
+    sort: 'RELEVANCE',
+    timeoutMs: 8000,
   })
-  if (features.length === 0) return null
+  if (!res.ok) return null
+
+  const matches = res.results.filter(
+    (p) => typeof p.latitude === 'number' && typeof p.longitude === 'number' && namesMatch(name, p.name)
+  )
+  if (matches.length === 0) return null
 
   const areaClean = clean(area).toLowerCase()
   if (areaClean) {
-    const areaMatch = features.find((f) =>
-      `${f.properties?.formatted || ''} ${f.properties?.suburb || ''} ${f.properties?.district || ''}`
-        .toLowerCase()
-        .includes(areaClean)
-    )
+    const areaMatch = matches.find((p) => formatFsqAddress(p.location).toLowerCase().includes(areaClean))
     if (areaMatch) return areaMatch
   }
-  return features[0]
-}
-
-async function findViaGeocode(name: string, area: string | null, city: string | null) {
-  const knownCity = city && !['Unknown', 'Pakistan'].includes(city) ? city : ''
-  const text = [clean(name), clean(area), knownCity, 'Pakistan'].filter(Boolean).join(', ')
-  const url =
-    `https://api.geoapify.com/v1/geocode/search` +
-    `?text=${encodeURIComponent(text)}` +
-    `&filter=countrycode:pk&type=amenity&limit=3&lang=en&apiKey=${encodeURIComponent(GEO!)}`
-  const res = await fetch(url)
-  if (!res.ok) return null
-  const json = (await res.json()) as { features?: GeoFeature[] }
-  for (const f of json.features || []) {
-    const p = f.properties
-    if (!p || typeof p.lat !== 'number' || typeof p.lon !== 'number') continue
-    const confidence = p.rank?.confidence ?? 0
-    const goodType = ['amenity', 'building'].includes(p.result_type || '')
-    if (goodType && confidence >= 0.8 && namesMatch(name, candidateNameOf(p))) {
-      return f
-    }
-  }
-  return null
-}
-
-async function details(placeId: string) {
-  try {
-    const res = await fetch(
-      `https://api.geoapify.com/v2/place-details?id=${encodeURIComponent(placeId)}&features=details&apiKey=${encodeURIComponent(GEO!)}`
-    )
-    if (!res.ok) return {}
-    const data = (await res.json()) as { features?: Array<{ properties?: Record<string, unknown> }> }
-    const props = (data.features?.find((f) => f.properties?.feature_type === 'details')?.properties ?? {}) as {
-      phone?: string
-      website?: string
-      opening_hours?: string
-      contact?: { phone?: string; website?: string }
-    }
-    return {
-      phone: props.contact?.phone ?? props.phone ?? null,
-      website: props.website ?? props.contact?.website ?? null,
-      hours: props.opening_hours ?? null,
-    }
-  } catch {
-    return {}
-  }
+  return matches[0]
 }
 
 async function main() {
@@ -199,28 +138,22 @@ async function main() {
   let missed = 0
   for (const r of rows || []) {
     try {
-      const f =
-        (await findViaPlaces(r.name, r.area, r.city)) ??
-        (await findViaGeocode(r.name, r.area, r.city))
-
-      if (!f?.properties?.lat || !f.properties.lon) {
+      const place = await findPlace(r.name, r.area, r.city)
+      if (!place?.latitude || !place.longitude) {
         missed++
         continue
       }
 
-      const p = f.properties
-      const d = p.place_id ? await details(p.place_id) : {}
-
+      const address = formatFsqAddress(place.location) || r.address
       const { error: upErr } = await sb
         .from('restaurants')
         .update({
-          address: p.formatted || r.address,
-          lat: p.lat,
-          lng: p.lon,
-          geoapify_place_id: p.place_id ?? null,
-          phone_number: d.phone ?? undefined,
-          website: d.website ?? undefined,
-          opening_hours: d.hours ?? undefined,
+          address,
+          lat: place.latitude,
+          lng: place.longitude,
+          geoapify_place_id: place.fsq_place_id,
+          phone_number: place.tel ?? undefined,
+          website: place.website ?? undefined,
           needs_review: false,
           updated_at: new Date().toISOString(),
         })
@@ -228,12 +161,12 @@ async function main() {
 
       if (upErr) throw upErr
       matched++
-      console.log(`OK   ${r.name} (${r.city}) -> ${p.formatted} [${p.lat}, ${p.lon}]`)
+      console.log(`OK   ${r.name} (${r.city}) -> ${address} [${place.latitude}, ${place.longitude}]`)
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e)
       console.log('ERROR:', r.name, msg)
     }
-    await sleep(200)
+    await sleep(150)
   }
 
   console.log(`Done. matched=${matched} unlocated=${missed}`)

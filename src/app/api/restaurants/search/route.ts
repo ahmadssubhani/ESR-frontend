@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { ALL_FOOD, getAreaGeo, getCategory, getCity, type City } from '@/lib/cities'
+import { getAreaGeo, getCategory, getCity } from '@/lib/cities'
 import {
   MATCH_RADIUS_M,
   WEBSITE_NEARBY_RADIUS_M,
@@ -8,6 +8,17 @@ import {
   normalizeRestaurantName,
   placeIdTag,
 } from '@/lib/geo'
+import {
+  FSQ_FOOD_CATEGORY_ID,
+  FSQ_MAX_LIMIT,
+  formatFsqAddress,
+  fsqCategoryFilterForSlug,
+  fsqCuisineLabel,
+  getRestaurantFinderKey,
+  primaryFsqCategoryLabel,
+  searchFoursquarePlaces,
+  type FsqPlace,
+} from '@/lib/foursquare'
 import { createServiceClient } from '@/lib/supabase/server'
 
 /**
@@ -17,41 +28,17 @@ import { createServiceClient } from '@/lib/supabase/server'
  * Near me:    ?lat=24.86&lng=67.00&radius=800&category=&q=&pageToken=
  *
  * - city      required in city mode, slug from src/lib/cities.ts
- * - area      optional (city mode only). Known areas use fixed coordinates, others are geocoded.
+ * - area      optional (city mode only). Known areas use fixed coordinates; others fall back to `near`.
  * - lat/lng   user position. When both are valid this mode wins over city.
  * - radius    metres, near-me mode only. Default 800, clamped to 100..5000.
  * - category  optional slug from CATEGORIES
  * - q         optional free text, wins over category
- * - pageToken optional, from the previous response's nextPageToken
+ * - pageToken optional cursor from the previous response's nextPageToken
  *
- * Nearby results combine Geoapify places with active restaurants in our own catalog.
- * Geoapify matches get their cover photo and REAL approved offers attached.
- *
- * Speed notes:
- * - Geoapify pages are fetched in parallel, never one after another.
- * - Our own database lookup runs at the same time and can never hold the response up for
- *   more than CATALOG_TIMEOUT_MS. If it is slow, catalog matches are skipped for that response
- *   and the response is cached only briefly.
- * - Foods Geoapify tags natively (see FAST_GEO) need only one call.
- * - The Server-Timing response header shows how long Geoapify and the database took.
+ * Live results come from Foursquare Places API (using `restaurant-finder-key`)
+ * combined with active restaurants in our Supabase catalog so partners get
+ * their cover photo and REAL approved offers attached.
  */
-
-type GeoFeature = {
-  properties?: {
-    name?: string
-    formatted?: string
-    address_line1?: string
-    address_line2?: string
-    city?: string
-    suburb?: string
-    district?: string
-    lat?: number
-    lon?: number
-    place_id?: string
-    categories?: string[]
-    datasource?: { raw?: Record<string, unknown> }
-  }
-}
 
 type OfferRow = {
   id: string
@@ -121,25 +108,12 @@ type SearchResult = {
   offer: ActiveOffer | null
 }
 
-const PAGE_SIZE = 100
-const MAX_OFFSET = 900 // if Geoapify rejects large offsets, set this back to 400
-const MAX_PAGES = 3 // parallel Geoapify requests when a keyword filter is active
-const MAX_NEARBY_PAGES = 5 // cap when fetching all places in an 800m circle
-const AREA_RADIUS_M = 3000 // used only for geocoded (unlisted) areas
+const MAX_NEARBY_PAGES = 6 // up to 300 places within the 800m circle
+const AREA_RADIUS_M = 3000
 const DEFAULT_NEAR_RADIUS_M = WEBSITE_NEARBY_RADIUS_M
-const GEO_TIMEOUT_MS = 8000
+const SEARCH_TIMEOUT_MS = 8000
 const CATALOG_TIMEOUT_MS = 2500
-const ATTRIBUTION = 'Powered by Geoapify · © OpenStreetMap contributors'
-
-/**
- * Geoapify categories that match a food type directly, so one call is enough and no
- * keyword filtering is needed. Only add a slug here after checking the category returns
- * results. If Geoapify rejects the categories (HTTP 400) the route falls back to the
- * broad food list plus keyword filter automatically.
- */
-const FAST_GEO: Record<string, string[]> = {
-  burger: ['catering.fast_food.burger', 'catering.restaurant.burger'],
-}
+const ATTRIBUTION = 'Powered by Foursquare'
 
 function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -147,55 +121,6 @@ function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T
     timer = setTimeout(() => resolve(fallback), ms)
   })
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
-}
-
-async function geocodeArea(key: string, area: string, city: City) {
-  const text = `${area}, ${city.name}, Pakistan`
-  const url =
-    `https://api.geoapify.com/v1/geocode/search` +
-    `?text=${encodeURIComponent(text)}` +
-    `&filter=countrycode:pk` +
-    `&bias=proximity:${city.lng},${city.lat}` +
-    `&limit=1&format=json&apiKey=${encodeURIComponent(key)}`
-  try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(5000) })
-    if (!res.ok) return null
-    const data = (await res.json()) as { results?: { lat?: number; lon?: number }[] }
-    const hit = data.results?.[0]
-    if (typeof hit?.lat !== 'number' || typeof hit?.lon !== 'number') return null
-    // Reject a geocode that landed in another city.
-    if (distanceMeters(city.lat, city.lng, hit.lat, hit.lon) > city.radiusM * 1.5) return null
-    return { lat: hit.lat, lng: hit.lon }
-  } catch {
-    return null
-  }
-}
-
-function displayCategory(cats: string[]) {
-  if (cats.includes('catering.cafe')) return 'cafe'
-  if (cats.includes('catering.fast_food')) return 'fast food'
-  return 'restaurant'
-}
-
-function cuisineOf(feature: GeoFeature): string | null {
-  const raw = feature.properties?.datasource?.raw?.cuisine
-  if (typeof raw !== 'string' || !raw) return null
-  return raw.split(';')[0].replace(/_/g, ' ').trim() || null
-}
-
-function matchesKeywords(feature: GeoFeature, keywords: string[]) {
-  const p = feature.properties || {}
-  const raw = p.datasource?.raw || {}
-  const hay = [
-    (p.categories || []).join(' '),
-    String(raw.cuisine ?? ''),
-    p.name ?? '',
-    String(raw['name:en'] ?? ''),
-    String(raw.brand ?? ''),
-  ]
-    .join(' ')
-    .toLowerCase()
-  return keywords.some((k) => hay.includes(k))
 }
 
 function pickActiveOffer(offers: OfferRow[] | null): ActiveOffer | null {
@@ -308,106 +233,10 @@ function matchesCatalogFilter(restaurant: CatalogRow, query: string, category: R
   return true
 }
 
-/**
- * Fetches Geoapify pages starting at `startOffset`. With a keyword filter several pages are
- * requested AT THE SAME TIME (each page keeps only a few matches); without one a single page
- * is enough. Pages are merged in order and merging stops at the first failed or short page.
- */
-async function fetchKept(
-  key: string,
-  categories: string[],
-  centre: { lat: number; lng: number },
-  radiusM: number,
-  startOffset: number,
-  keywords?: string[],
-  fetchAllNearby = false
-): Promise<{ kept: GeoFeature[]; nextOffset: number | null } | { error: number }> {
-  const urlFor = (offset: number) =>
-    `https://api.geoapify.com/v2/places` +
-    `?categories=${categories.join(',')}` +
-    `&filter=circle:${centre.lng},${centre.lat},${radiusM}` +
-    `&bias=proximity:${centre.lng},${centre.lat}` +
-    `&limit=${PAGE_SIZE}&offset=${offset}&lang=en` +
-    `&apiKey=${encodeURIComponent(key)}`
-
-  const fetchPage = async (offset: number) => {
-    try {
-      const res = await fetch(urlFor(offset), { signal: AbortSignal.timeout(GEO_TIMEOUT_MS) })
-      if (!res.ok) {
-        const detail = await res.text().catch(() => '')
-        console.error('Geoapify places failed', res.status, detail.slice(0, 300))
-        return { offset, status: res.status, features: null as GeoFeature[] | null }
-      }
-      const features = ((await res.json()) as { features?: GeoFeature[] }).features || []
-      return { offset, status: 200, features }
-    } catch {
-      return { offset, status: 502, features: null as GeoFeature[] | null }
-    }
-  }
-
-  // In near-me mode from offset 0, fetch page 0 first; only request extra pages if page 0 is full.
-  if (fetchAllNearby && startOffset === 0) {
-    const first = await fetchPage(0)
-    if (!first.features) return { error: first.status }
-    const kept: GeoFeature[] = [
-      ...(keywords ? first.features.filter((f) => matchesKeywords(f, keywords)) : first.features),
-    ]
-    if (first.features.length < PAGE_SIZE) {
-      return { kept, nextOffset: null }
-    }
-
-    const extraOffsets: number[] = []
-    for (let i = 1, o = PAGE_SIZE; i < MAX_NEARBY_PAGES && o <= MAX_OFFSET; i++, o += PAGE_SIZE) {
-      extraOffsets.push(o)
-    }
-    const extraSettled = await Promise.all(extraOffsets.map((o) => fetchPage(o)))
-    let nextOffset: number | null = PAGE_SIZE
-    for (const s of extraSettled) {
-      if (!s.features) {
-        nextOffset = s.offset
-        break
-      }
-      kept.push(...(keywords ? s.features.filter((f) => matchesKeywords(f, keywords)) : s.features))
-      if (s.features.length < PAGE_SIZE) {
-        nextOffset = null
-        break
-      }
-      nextOffset = s.offset + PAGE_SIZE
-    }
-    if (nextOffset !== null && nextOffset > MAX_OFFSET) nextOffset = null
-    return { kept, nextOffset }
-  }
-
-  const pages = keywords ? MAX_PAGES : 1
-  const offsets: number[] = []
-  for (let i = 0, o = startOffset; i < pages && o <= MAX_OFFSET; i++, o += PAGE_SIZE) offsets.push(o)
-
-  const settled = await Promise.all(offsets.map((o) => fetchPage(o)))
-
-  const kept: GeoFeature[] = []
-  let nextOffset: number | null = null
-  for (let i = 0; i < settled.length; i++) {
-    const s = settled[i]
-    if (!s.features) {
-      if (i === 0) return { error: s.status } // nothing usable at all
-      nextOffset = s.offset // "Load more" will retry from here
-      break
-    }
-    kept.push(...(keywords ? s.features.filter((f) => matchesKeywords(f, keywords)) : s.features))
-    if (s.features.length < PAGE_SIZE) {
-      nextOffset = null // ran out of places
-      break
-    }
-    nextOffset = s.offset + PAGE_SIZE
-  }
-  if (nextOffset !== null && nextOffset > MAX_OFFSET) nextOffset = null
-  return { kept, nextOffset }
-}
-
 export async function GET(request: NextRequest) {
-  const key = process.env.GEOAPIFY_API_KEY
+  const key = getRestaurantFinderKey()
   if (!key) {
-return NextResponse.json({ error: 'GEOAPIFY_API_KEY is not configured' }, { status: 503 })
+    return NextResponse.json({ error: 'restaurant-finder-key is not configured' }, { status: 503 })
   }
 
   const sp = request.nextUrl.searchParams
@@ -421,13 +250,13 @@ return NextResponse.json({ error: 'GEOAPIFY_API_KEY is not configured' }, { stat
   let cityName: string | null = null
   let area = ''
   let areaResolved: boolean | null = null
+  let nearText: string | undefined
 
   if (hasCoords) {
-    // Near-me mode.
     const lat = Number(latParam)
     const lng = Number(lngParam)
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-  return NextResponse.json({ error: 'Invalid latitude or longitude' }, { status: 400 })
+      return NextResponse.json({ error: 'Invalid latitude or longitude' }, { status: 400 })
     }
     const radiusParam = Number(sp.get('radius') || DEFAULT_NEAR_RADIUS_M)
     radiusM = Number.isFinite(radiusParam)
@@ -435,10 +264,9 @@ return NextResponse.json({ error: 'GEOAPIFY_API_KEY is not configured' }, { stat
       : DEFAULT_NEAR_RADIUS_M
     centre = { lat, lng }
   } else {
-    // City mode.
     const city = getCity(sp.get('city'))
     if (!city) {
-  return NextResponse.json({ error: 'Unknown or missing city' }, { status: 400 })
+      return NextResponse.json({ error: 'Unknown or missing city' }, { status: 400 })
     }
     citySlug = city.slug
     cityName = city.name
@@ -447,39 +275,74 @@ return NextResponse.json({ error: 'GEOAPIFY_API_KEY is not configured' }, { stat
     radiusM = city.radiusM
     if (area) {
       const known = getAreaGeo(city.slug, area)
-      const hit = known ?? (await geocodeArea(key, area, city))
-      areaResolved = Boolean(hit)
-      if (hit) {
-        centre = { lat: hit.lat, lng: hit.lng }
-        radiusM = known?.radiusM ?? AREA_RADIUS_M
+      areaResolved = Boolean(known)
+      if (known) {
+        centre = { lat: known.lat, lng: known.lng }
+        radiusM = known.radiusM ?? AREA_RADIUS_M
+      } else {
+        nearText = `${area}, ${city.name}, Pakistan`
       }
     }
   }
 
   const q = (sp.get('q') || '').trim().slice(0, 60)
   const category = getCategory(sp.get('category'))
-  const offset = Math.min(MAX_OFFSET, Math.max(0, parseInt(sp.get('pageToken') || '0', 10) || 0))
+  const cursor = (sp.get('pageToken') || '').trim() || null
 
-  const geoCategories = q ? ALL_FOOD : category?.geo ?? ALL_FOOD
-  const keywords = q ? [q.toLowerCase()] : category?.keywords
-  const fast = !q && category ? FAST_GEO[category.slug] : undefined
+  const categoryFilter = !q && category ? fsqCategoryFilterForSlug(category.slug) : { fsqCategoryIds: [FSQ_FOOD_CATEGORY_ID] }
+  const fsqQuery = q || categoryFilter.query
+  const fsqCategoryIds = q ? [FSQ_FOOD_CATEGORY_ID] : categoryFilter.fsqCategoryIds
 
   const t0 = Date.now()
-  let geoMs = 0
+  let searchMs = 0
   let catalogMs = 0
 
-  const runGeo = async () => {
-    if (fast) {
-      const r = await fetchKept(key, fast, centre, radiusM, offset, undefined, hasCoords)
-      // Only a rejected category list (400) falls through to the slower broad search.
-      if (!('error' in r && r.error === 400)) return r
+  const fetchAllInRadius = async (): Promise<
+    { ok: true; results: FsqPlace[]; nextCursor: string | null } | { ok: false; status: number }
+  > => {
+    const first = await searchFoursquarePlaces({
+      apiKey: key,
+      lat: nearText ? undefined : centre.lat,
+      lng: nearText ? undefined : centre.lng,
+      radiusM: nearText ? undefined : radiusM,
+      near: nearText,
+      query: fsqQuery,
+      fsqCategoryIds,
+      limit: FSQ_MAX_LIMIT,
+      sort: hasCoords ? 'DISTANCE' : 'RELEVANCE',
+      cursor,
+      timeoutMs: SEARCH_TIMEOUT_MS,
+    })
+    if (!first.ok) return first
+
+    // In near-me mode from the first page, follow cursors automatically so every venue in 800 m is shown.
+    const collected = [...first.results]
+    let nextCursor = first.nextCursor
+    let page = 1
+    while (hasCoords && !cursor && nextCursor && page < MAX_NEARBY_PAGES) {
+      const nextPage = await searchFoursquarePlaces({
+        apiKey: key,
+        lat: centre.lat,
+        lng: centre.lng,
+        radiusM,
+        query: fsqQuery,
+        fsqCategoryIds,
+        limit: FSQ_MAX_LIMIT,
+        sort: 'DISTANCE',
+        cursor: nextCursor,
+        timeoutMs: SEARCH_TIMEOUT_MS,
+      })
+      if (!nextPage.ok) break
+      collected.push(...nextPage.results)
+      nextCursor = nextPage.nextCursor
+      page++
     }
-    return fetchKept(key, geoCategories, centre, radiusM, offset, keywords, hasCoords)
+    return { ok: true, results: collected, nextCursor }
   }
 
   const [out, catalogOrNull] = await Promise.all([
-    runGeo().then((r) => {
-      geoMs = Date.now() - t0
+    fetchAllInRadius().then((r) => {
+      searchMs = Date.now() - t0
       return r
     }),
     withTimeout(loadCatalog(centre.lat, centre.lng, radiusM, hasCoords ? null : cityName), CATALOG_TIMEOUT_MS, null).then((r) => {
@@ -488,41 +351,31 @@ return NextResponse.json({ error: 'GEOAPIFY_API_KEY is not configured' }, { stat
     }),
   ])
 
-  if ('error' in out) {
-return NextResponse.json(
+  if (!out.ok) {
+    return NextResponse.json(
       { error: 'Restaurant search is unavailable right now' },
-      { status: out.error === 429 ? 429 : 502 }
+      { status: out.status === 429 ? 429 : 502 }
     )
   }
-  const { kept, nextOffset } = out
+
   const degraded = catalogOrNull === null
   const catalog = catalogOrNull ?? []
 
   const seen = new Set<string>()
   const matchedCatalogIds = new Set<string>()
-  const results: SearchResult[] = kept.flatMap((f) => {
-    const p = f.properties || {}
-    const lat = p.lat
-    const lng = p.lon
+  const results: SearchResult[] = out.results.flatMap((place) => {
+    const lat = place.latitude
+    const lng = place.longitude
     if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)) {
       return []
     }
 
-    const rawName = p.datasource?.raw?.['name:en']
-    const rawBrand = p.datasource?.raw?.brand
-    const name =
-      (typeof rawName === 'string' && rawName.trim()) ||
-      (typeof p.name === 'string' && p.name.trim()) ||
-      (typeof rawBrand === 'string' && rawBrand.trim()) ||
-      (typeof p.address_line1 === 'string' && p.address_line1.trim()) ||
-      (typeof p.address_line2 === 'string' && p.address_line2.trim()) ||
-      'Restaurant'
-
+    const name = place.name?.trim() || formatFsqAddress(place.location) || 'Restaurant'
     const exactDistanceM = hasCoords ? distanceMeters(centre.lat, centre.lng, lat, lng) : undefined
     if (exactDistanceM !== undefined && exactDistanceM > radiusM) return []
     const distanceM = exactDistanceM === undefined ? undefined : Math.round(exactDistanceM)
 
-    const id = p.place_id || `${normalizeRestaurantName(name)}-${lat.toFixed(5)}-${lng.toFixed(5)}`
+    const id = place.fsq_place_id || `${normalizeRestaurantName(name)}-${lat.toFixed(5)}-${lng.toFixed(5)}`
     if (seen.has(id)) return []
     seen.add(id)
 
@@ -532,16 +385,16 @@ return NextResponse.json(
       {
         id,
         name,
-        address: p.formatted || p.address_line2 || p.address_line1 || '',
-        city: match?.city ?? cityName ?? p.city ?? null,
-        area: match?.area ?? p.suburb ?? null,
+        address: formatFsqAddress(place.location),
+        city: match?.city ?? cityName ?? place.location?.locality ?? null,
+        area: match?.area ?? null,
         lat,
         lng,
         distanceM,
-        rating: null as number | null,
-        ratingCount: null as number | null,
-        category: displayCategory(p.categories || []),
-        cuisine: cuisineOf(f),
+        rating: null,
+        ratingCount: null,
+        category: primaryFsqCategoryLabel(place.categories),
+        cuisine: fsqCuisineLabel(place.categories),
         photoUrl: match?.cover_url ?? null,
         restaurantId: match?.id ?? null,
         offer: match ? pickActiveOffer(match.offers) : null,
@@ -549,7 +402,7 @@ return NextResponse.json(
     ]
   })
 
-  if (hasCoords || citySlug) {
+  if ((hasCoords || citySlug) && !cursor) {
     for (const restaurant of catalog) {
       if (
         matchedCatalogIds.has(restaurant.id) ||
@@ -616,21 +469,18 @@ return NextResponse.json(
         radiusM: hasCoords ? radiusM : null,
       },
       results,
-      nextPageToken: nextOffset === null ? null : String(nextOffset),
+      nextPageToken: out.nextCursor,
       catalogAvailable: catalogOrNull !== null,
       attribution: ATTRIBUTION,
     },
     {
       headers: {
-        // Near-me responses depend on one person's position: never cache them.
-        // City responses are cached at Vercel's edge (saves daily credits), but only briefly
-        // if our own database was unreachable, so a bad response doesn't stick for an hour.
         'Cache-Control': hasCoords
           ? 'private, no-store'
           : degraded
             ? 'public, s-maxage=60'
             : 'public, s-maxage=3600, stale-while-revalidate=86400',
-        'Server-Timing': `geo;dur=${geoMs}, catalog;dur=${catalogMs}`,
+        'Server-Timing': `search;dur=${searchMs}, catalog;dur=${catalogMs}`,
       },
     }
   )

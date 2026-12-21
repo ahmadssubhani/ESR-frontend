@@ -81,9 +81,15 @@ export default function SiteFooter({ homeHref, showCustomerLinks, signedIn }: Si
           <p>© {new Date().getFullYear()} ESR. All rights reserved.</p>
           <p>Founded in Pakistan · Since 2016</p>
           <p>
-            Powered by <a className="underline underline-offset-2" href="https://www.geoapify.com" target="_blank" rel="noopener noreferrer">Geoapify</a>
-            {' · '}
-            <a className="underline underline-offset-2" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
+            Powered by{' '}
+            <a
+              className="underline underline-offset-2"
+              href="https://foursquare.com"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Foursquare
+            </a>
           </p>
         </div>
       </div>

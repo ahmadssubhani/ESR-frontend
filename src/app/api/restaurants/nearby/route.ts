@@ -12,18 +12,16 @@ import {
   WEBSITE_NEARBY_RADIUS_M,
   distanceMeters,
 } from '@/lib/geo'
+import {
+  FSQ_FOOD_CATEGORY_ID,
+  FSQ_MAX_LIMIT,
+  formatFsqAddress,
+  getRestaurantFinderKey,
+  primaryFsqCategoryLabel,
+  searchFoursquarePlaces,
+  type FsqPlace,
+} from '@/lib/foursquare'
 import { syncNearbyPlacesToCatalog, type NearbyPlaceInput, type SyncedNearbyPlace } from '@/lib/sync-nearby-restaurants'
-
-type GeoFeature = {
-  properties?: {
-    name?: string
-    formatted?: string
-    lat?: number
-    lon?: number
-    place_id?: string
-    categories?: string[]
-  }
-}
 
 const DISCOUNT_TIERS = [10, 12, 15, 18, 20, 22, 25, 28, 30, 33, 35, 40, 45, 50]
 const ORIGINAL_PRICE_OPTIONS = [
@@ -50,33 +48,55 @@ function dealPricingFor(seed: string) {
   return { original_price: original, discounted_price: discounted, discount_pct: discountPct }
 }
 
-async function fetchGeoapifyPlaces(
+async function fetchNearbyFinderPlaces(
   apiKey: string,
   lat: number,
   lng: number,
   radiusMeters: number,
   limit: number,
   allowWiden: boolean
-): Promise<GeoFeature[]> {
-  const fetchWithRadius = async (radius: number) => {
-    const url =
-      `https://api.geoapify.com/v2/places` +
-      `?categories=catering,commercial.food_and_drink.bakery,commercial.food_and_drink.ice_cream,commercial.food_and_drink.coffee_and_tea` +
-      `&filter=circle:${lng},${lat},${radius}` +
-      `&bias=proximity:${lng},${lat}` +
-      `&limit=${limit}&lang=en` +
-      `&apiKey=${apiKey}`
-    const response = await fetch(url)
-    if (!response.ok) throw new Error(`Geoapify HTTP ${response.status}`)
-    const data = await response.json()
-    return (data.features || []) as GeoFeature[]
+): Promise<FsqPlace[]> {
+  const first = await searchFoursquarePlaces({
+    apiKey,
+    lat,
+    lng,
+    radiusM: radiusMeters,
+    fsqCategoryIds: [FSQ_FOOD_CATEGORY_ID],
+    limit: Math.min(FSQ_MAX_LIMIT, limit),
+    sort: allowWiden ? 'RELEVANCE' : 'DISTANCE',
+    timeoutMs: 8000,
+  })
+  let places = first.ok ? [...first.results] : []
+
+  if (!allowWiden && first.ok && first.nextCursor) {
+    const second = await searchFoursquarePlaces({
+      apiKey,
+      lat,
+      lng,
+      radiusM: radiusMeters,
+      fsqCategoryIds: [FSQ_FOOD_CATEGORY_ID],
+      limit: FSQ_MAX_LIMIT,
+      sort: 'DISTANCE',
+      cursor: first.nextCursor,
+      timeoutMs: 8000,
+    })
+    if (second.ok) places.push(...second.results)
   }
 
-  let features = await fetchWithRadius(radiusMeters)
-  if (allowWiden && features.length === 0 && radiusMeters < 20000) {
-    features = await fetchWithRadius(20000)
+  if (allowWiden && places.length === 0 && radiusMeters < 20000) {
+    const widened = await searchFoursquarePlaces({
+      apiKey,
+      lat,
+      lng,
+      radiusM: 20000,
+      fsqCategoryIds: [FSQ_FOOD_CATEGORY_ID],
+      limit: Math.min(FSQ_MAX_LIMIT, limit),
+      sort: 'RELEVANCE',
+      timeoutMs: 8000,
+    })
+    if (widened.ok) places = widened.results
   }
-  return features
+  return places
 }
 
 function toOffer(input: {
@@ -247,25 +267,25 @@ export async function GET(request: Request) {
       }
     }
 
-    const GEOAPIFY_API_KEY = process.env.GEOAPIFY_API_KEY
-    let features: GeoFeature[] = []
+    const finderKey = getRestaurantFinderKey()
+    let foundPlaces: FsqPlace[] = []
 
-    if (GEOAPIFY_API_KEY) {
+    if (finderKey) {
       try {
-        features = await fetchGeoapifyPlaces(
-          GEOAPIFY_API_KEY,
+        foundPlaces = await fetchNearbyFinderPlaces(
+          finderKey,
           lat,
           lng,
           radiusMeters,
-          100,
+          FSQ_MAX_LIMIT,
           mode === 'top'
         )
       } catch (e) {
-        console.error('Geoapify fetch failed:', e)
+        console.error('Restaurant finder fetch failed:', e)
       }
     }
 
-    if (features.length === 0) {
+    if (foundPlaces.length === 0) {
       return NextResponse.json([], {
         status: 200,
         headers: {
@@ -274,30 +294,24 @@ export async function GET(request: Request) {
       })
     }
 
-    const enrichLimit = isGooglePlacesAvailable() ? Math.min(features.length, 16) : 0
+    const enrichLimit = isGooglePlacesAvailable() ? Math.min(foundPlaces.length, 16) : 0
     const photos = await Promise.all(
-      features.slice(0, enrichLimit).map(async (f) => {
-        const props = f.properties || {}
-        if (!props.name) return null
-        return findGooglePhotoForName(props.name, props.lat || lat, props.lon || lng)
+      foundPlaces.slice(0, enrichLimit).map(async (place) => {
+        if (!place.name) return null
+        return findGooglePhotoForName(place.name, place.latitude || lat, place.longitude || lng)
       })
     )
 
-    const places: NearbyPlaceInput[] = features.flatMap((place, index) => {
-      const props = place.properties || {}
-      if (typeof props.lat !== 'number' || typeof props.lon !== 'number') return []
-      const name = props.name || `Restaurant ${index + 1}`
-      const address = props.formatted || 'Near you'
-      const placeLat = props.lat
-      const placeLng = props.lon
+    const places: NearbyPlaceInput[] = foundPlaces.flatMap((place, index) => {
+      if (typeof place.latitude !== 'number' || typeof place.longitude !== 'number') return []
+      const name = place.name || `Restaurant ${index + 1}`
+      const address = formatFsqAddress(place.location) || 'Near you'
+      const placeLat = place.latitude
+      const placeLng = place.longitude
       const stableId =
-        props.place_id ||
+        place.fsq_place_id ||
         `live-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}-${Number(placeLat).toFixed(4)}-${Number(placeLng).toFixed(4)}`
-      const categoryLabel =
-        props.categories
-          ?.find((c) => c.startsWith('catering.'))
-          ?.replace('catering.', '')
-          .replace(/_/g, ' ') || 'restaurant'
+      const categoryLabel = primaryFsqCategoryLabel(place.categories).toLowerCase()
 
       return [{
         id: stableId,

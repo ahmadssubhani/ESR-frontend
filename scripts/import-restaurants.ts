@@ -1,6 +1,6 @@
 ﻿/**
  * ESR restaurant importer
- * posts.txt  ->  Gemini (extract)  ->  Geoapify (locate)  ->  Supabase (save)
+ * posts.txt  ->  Gemini (extract)  ->  Foursquare (locate)  ->  Supabase (save)
  *
  * Run from the project root:
  *   npx tsx scripts/import-restaurants.ts --dry        (prints only, no DB writes)
@@ -12,19 +12,26 @@ dotenv.config({ path: ".env.local" });
 import fs from "node:fs";
 import { createClient } from "@supabase/supabase-js";
 import { GoogleGenAI } from "@google/genai";
+import { getCity } from "../src/lib/cities";
+import {
+  FSQ_FOOD_CATEGORY_ID,
+  formatFsqAddress,
+  getRestaurantFinderKey,
+  searchFoursquarePlaces,
+} from "../src/lib/foursquare";
 
 const SUPABASE_URL =
   process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const GEMINI_KEY = process.env.GEMINI_API_KEY;
-const GEOAPIFY_KEY = process.env.GEOAPIFY_API_KEY;
+const FINDER_KEY = getRestaurantFinderKey();
 // If you get a "model not found" error, set GEMINI_MODEL in .env.local
 // to a current free model name from Google AI Studio.
 const GEMINI_MODEL = process.env.GEMINI_MODEL ?? "gemini-2.5-flash";
 
-if (!SUPABASE_URL || !SERVICE_KEY || !GEMINI_KEY || !GEOAPIFY_KEY) {
+if (!SUPABASE_URL || !SERVICE_KEY || !GEMINI_KEY || !FINDER_KEY) {
   console.error(
-    "Missing env vars. Need NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, GEMINI_API_KEY, GEOAPIFY_API_KEY"
+    "Missing env vars. Need NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, GEMINI_API_KEY, restaurant-finder-key"
   );
   process.exit(1);
 }
@@ -66,7 +73,7 @@ const slug = (s: string | null | undefined) =>
     .replace(/[^a-z0-9\u0600-\u06ff]+/g, "-")
     .replace(/^-+|-+$/g, "");
 
-const dedupeKey = (name: string, city: string | null, _area: string | null) =>
+const dedupeKey = (name: string, city: string | null) =>
   `${slug(name)}|${slug(city)}`;
 
 function readPosts(): string[] {
@@ -137,38 +144,37 @@ type Geo = {
 };
 
 async function locate(r: Extracted): Promise<Geo | null> {
-  const text = [r.name, r.area, r.city, "Pakistan"].filter(Boolean).join(", ");
-  const url =
-    "https://api.geoapify.com/v1/geocode/search?" +
-    new URLSearchParams({
-      text,
-      filter: "countrycode:pk",
-      limit: "1",
-      lang: "en",
-      apiKey: GEOAPIFY_KEY!,
-    });
-
-  const res = await fetch(url);
+  const cityInfo = getCity(r.city);
+  const query = [r.name, r.area].filter(Boolean).join(" ");
+  const near = !cityInfo ? [r.city, "Pakistan"].filter(Boolean).join(", ") : undefined;
+  const res = await searchFoursquarePlaces({
+    apiKey: FINDER_KEY!,
+    lat: cityInfo?.lat,
+    lng: cityInfo?.lng,
+    radiusM: cityInfo?.radiusM,
+    near,
+    query,
+    fsqCategoryIds: [FSQ_FOOD_CATEGORY_ID],
+    limit: 1,
+    sort: "RELEVANCE",
+    timeoutMs: 8000,
+  });
   if (!res.ok) {
-    console.warn(`  ! Geoapify HTTP ${res.status}`);
+    console.warn(`  ! Foursquare HTTP ${res.status}`);
     return null;
   }
-  const json: any = await res.json();
-  const p = json?.features?.[0]?.properties;
-  if (!p || typeof p.lat !== "number") return null;
+  const p = res.results[0];
+  if (!p || typeof p.latitude !== "number" || typeof p.longitude !== "number") return null;
 
-  const confidence: number = p.rank?.confidence ?? 0;
-  const resultType: string = p.result_type ?? "unknown";
-  const precise = ["amenity", "building"].includes(resultType);
   return {
-    lat: p.lat,
-    lon: p.lon,
-    address: p.formatted ?? "",
-    placeId: p.place_id ?? null,
-    city: p.city ?? null,
-    confidence,
-    resultType,
-    good: precise && confidence >= 0.7,
+    lat: p.latitude,
+    lon: p.longitude,
+    address: formatFsqAddress(p.location),
+    placeId: p.fsq_place_id ?? null,
+    city: p.location?.locality ?? null,
+    confidence: 0.9,
+    resultType: "amenity",
+    good: true,
   };
 }
 
@@ -193,7 +199,7 @@ async function save(r: Extracted, geo: Geo | null, postNo: number) {
     source: "facebook_esr",
     source_note: `Post #${postNo}: ${r.note}`,
     geoapify_place_id: geo?.placeId ?? null,
-    dedupe_key: dedupeKey(r.name, city, r.area),
+    dedupe_key: dedupeKey(r.name, city),
     is_active: false,
     needs_review: !(geo && geo.good && city),
   };
@@ -231,15 +237,16 @@ async function main() {
           await sleep(attempt * 5000);
         }
       }
-    } catch (e: any) {
-      console.warn(`  ! Gemini error: ${e?.message ?? e}`);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      console.warn(`  ! Gemini error: ${msg}`);
       await sleep(4000);
       continue;
     }
     if (!items.length) console.log("  - no restaurants found");
 
     for (const r of items) {
-      const key = dedupeKey(r.name, r.city, r.area);
+      const key = dedupeKey(r.name, r.city);
       if (seen.has(key)) continue;
       seen.add(key);
 

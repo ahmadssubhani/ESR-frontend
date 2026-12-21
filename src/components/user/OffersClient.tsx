@@ -902,7 +902,7 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
 
           {catalogAvailable === false && (
             <p role="status" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-              ESR&apos;s restaurant catalog is unavailable, so these are Geoapify results only. Some nearby restaurants may be missing.
+              ESR&apos;s restaurant catalog is unavailable, so these are Foursquare results only. Some nearby restaurants may be missing.
             </p>
           )}
 
