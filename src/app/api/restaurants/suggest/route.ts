@@ -79,7 +79,11 @@ export async function GET(request: NextRequest) {
     if (apiKey) {
       const fsq = await searchFoursquarePlaces({
         apiKey, query: q, limit: Math.min(8, 8 - suggestions.length),
-        ...(city ? { near: `${city.name}, Pakistan` } : hasCoords ? { lat, lng, radiusM: WEBSITE_NEARBY_RADIUS_M } : {}),
+        ...(city
+          ? { lat: city.lat, lng: city.lng, radiusM: city.radiusM }
+          : hasCoords
+            ? { lat, lng, radiusM: WEBSITE_NEARBY_RADIUS_M }
+            : {}),
         timeoutMs: 3500,
       })
       if (fsq.ok) {
