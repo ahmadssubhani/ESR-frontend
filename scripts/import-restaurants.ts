@@ -1,4 +1,4 @@
-﻿/**
+/**
  * ESR restaurant importer
  * posts.txt  ->  Gemini (extract)  ->  Foursquare (locate)  ->  Supabase (save)
  *

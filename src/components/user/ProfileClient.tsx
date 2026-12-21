@@ -11,6 +11,7 @@ import { endDemoSession, getDemoRole, subscribeToDemoRole } from '@/lib/demo-ses
 import { isProfileGender, PROFILE_GENDER_OPTIONS } from '@/lib/profile-gender'
 import { signOutBrowserUser } from '@/lib/auth/browser-session'
 import { createClient } from '@/lib/supabase/client'
+import { AVATAR_BUCKET } from '@/lib/supabase/avatar-storage'
 import type { ProfileGender, Review, UserCoupon } from '@/types/database'
 import PushNotifications from '@/components/user/PushNotifications'
 
@@ -34,7 +35,7 @@ type ProfileRedemption = Pick<UserCoupon, 'id' | 'used_at'> & {
 function getStoredAvatarPath(imageUrl: string, userId: string) {
   try {
     const url = new URL(imageUrl)
-    const prefix = `/storage/v1/object/public/avatars/${userId}/`
+    const prefix = `/storage/v1/object/public/${AVATAR_BUCKET}/${userId}/`
     if (!url.pathname.startsWith(prefix)) return null
     const filename = url.pathname.slice(prefix.length)
     return filename ? `${userId}/${filename}` : null
@@ -165,17 +166,22 @@ export default function ProfileClient({ profile, reviews, redemptions, demoMode 
       if (!user) throw new Error('Sign in again before changing your profile photo.')
 
       const previousAvatarPath = avatarUrl ? getStoredAvatarPath(avatarUrl, user.id) : null
-      uploadedPath = `${user.id}/${crypto.randomUUID()}.${extension}`
+      uploadedPath = `${user.id}/${Date.now()}-${file.name}`
       const { error: uploadError } = await supabase.storage
-        .from('avatars')
+        .from(AVATAR_BUCKET)
         .upload(uploadedPath, file, {
           cacheControl: '3600',
           contentType: file.type,
-          upsert: false,
+          upsert: true,
         })
-      if (uploadError) throw uploadError
+      if (uploadError) {
+        if (uploadError.message.toLowerCase().includes('bucket not found')) {
+          throw new Error(`Profile photo storage bucket "${AVATAR_BUCKET}" was not found. Check NEXT_PUBLIC_AVATAR_BUCKET in Vercel and run supabase/avatars-bucket.sql in the matching Supabase project.`)
+        }
+        throw new Error(`Could not upload your profile photo: ${uploadError.message}`)
+      }
 
-      const { data: { publicUrl } } = supabase.storage.from('avatars').getPublicUrl(uploadedPath)
+      const { data: { publicUrl } } = supabase.storage.from(AVATAR_BUCKET).getPublicUrl(uploadedPath)
       const response = await fetch('/api/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -191,7 +197,7 @@ export default function ProfileClient({ profile, reviews, redemptions, demoMode 
 
       profileUpdated = true
       if (previousAvatarPath && previousAvatarPath !== uploadedPath) {
-        const { error: removeError } = await supabase.storage.from('avatars').remove([previousAvatarPath])
+        const { error: removeError } = await supabase.storage.from(AVATAR_BUCKET).remove([previousAvatarPath])
         if (removeError) {
           console.error('Could not remove the previous profile photo:', removeError.message)
           toast.error('Profile photo saved, but the previous photo could not be removed.')
@@ -208,7 +214,7 @@ export default function ProfileClient({ profile, reviews, redemptions, demoMode 
       router.refresh()
     } catch (error) {
       if (uploadedPath && !profileUpdated && supabase) {
-        const { error: cleanupError } = await supabase.storage.from('avatars').remove([uploadedPath])
+        const { error: cleanupError } = await supabase.storage.from(AVATAR_BUCKET).remove([uploadedPath])
         if (cleanupError) console.error('Could not remove the unlinked profile photo:', cleanupError.message)
       }
       console.error('Error updating profile photo:', error)
