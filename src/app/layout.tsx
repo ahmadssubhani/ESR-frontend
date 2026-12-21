@@ -98,6 +98,9 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
 
   return (
     <html lang="en" className={`${dmSans.variable} ${fraunces.variable} h-full antialiased`}>
+      <head>
+        <meta charSet="utf-8" />
+      </head>
       <body className="flex min-h-full flex-col" suppressHydrationWarning>
         <RouteAccessibility />
         <Suspense fallback={<UserNavFallback profile={profile} />}>

@@ -1,4 +1,4 @@
-﻿import { swaggerHtml } from '@/lib/swagger-html'
+import { swaggerHtml } from '@/lib/swagger-html'
 
 export async function GET() {
   return new Response(swaggerHtml, {

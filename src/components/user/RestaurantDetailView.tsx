@@ -3,7 +3,7 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Check, ChevronDown, Clock3, Copy, Heart, MapPin, Star } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, Clock3, Copy, Heart, MapPin, Star, UtensilsCrossed } from 'lucide-react'
 import { toast } from 'sonner'
 import { DEMO_POSTS } from '@/lib/demo-data'
 
@@ -113,7 +113,7 @@ function getGeneratedReviews(restaurant: Restaurant): Review[] {
   const place = restaurant.city || restaurant.address || 'town'
   const reviewers = ['Sana Siddiqui', 'Usman Tariq', 'Hira Ali', 'Bilal Mahmood', 'Zainab Raza', 'Omar Farooq']
   const comments = [
-    `Visited ${restaurant.name} with family for dinner â€” fresh flavours, generous portions, and attentive table service.`,
+    `Visited ${restaurant.name} with family for dinner — fresh flavours, generous portions, and attentive table service.`,
     `Really enjoyed our meal at ${restaurant.name}. Great ${category} spot in ${place} with quick service and solid value.`,
     `Warm atmosphere and consistent quality every time we come to ${restaurant.name}. Worth booking a table early on weekends.`,
     `Stopped by ${restaurant.name} for lunch and everything arrived piping hot. Definitely coming back again.`,
@@ -263,7 +263,7 @@ export default function RestaurantDetailView({
     ? '4.5'
     : reviews.length
       ? (reviews.reduce((sum, review) => sum + (review.rating_overall || 0), 0) / reviews.length).toFixed(1)
-      : 'â€”'
+      : '—'
   const sortLabels: Record<string, string> = {
     recent: 'Most recent',
     highest: 'Highest rated',
@@ -470,7 +470,7 @@ export default function RestaurantDetailView({
 
       <section className="grid items-center gap-8 lg:grid-cols-[1fr_380px] lg:gap-16" aria-labelledby="restaurant-title">
         <div className="order-2 space-y-5 lg:order-1">
-          <p className="esr-eyebrow">{[city, category].filter(Boolean).join(' Â· ')}{tags.includes('Halal') ? ' Â· HALAL DINING' : ''}</p>
+          <p className="esr-eyebrow">{[city, category].filter(Boolean).join(' · ')}{tags.includes('Halal') ? ' · HALAL DINING' : ''}</p>
           <h1 id="restaurant-title" ref={headingRef} tabIndex={-1} className="esr-serif max-w-2xl text-4xl font-normal leading-tight focus-visible:outline-offset-4 sm:text-5xl">
             {restaurant.name}
           </h1>
@@ -484,9 +484,9 @@ export default function RestaurantDetailView({
                 <span>{locationText}</span>
               </li>
             )}
-            {phone && <li className="flex items-center gap-2"><span aria-hidden="true">â˜Ž</span><a className="underline underline-offset-2" href={`tel:${phone.replace(/[^\d+]/g, '')}`}>{phone}</a></li>}
+            {phone && <li className="flex items-center gap-2"><span aria-hidden="true">☎</span><a className="underline underline-offset-2" href={`tel:${phone.replace(/[^\d+]/g, '')}`}>{phone}</a></li>}
             {(hours || offers[0]) && (
-              <li className="flex items-center gap-2"><Clock3 aria-hidden="true" className="text-[var(--crimson)]" size={18} />{hours ? `Hours: ${hours}` : ''}{hours && offers[0] ? ' Â· ' : ''}{offers[0] ? `PKR ${offers[0].discounted_price.toLocaleString()} per person` : ''}</li>
+              <li className="flex items-center gap-2"><Clock3 aria-hidden="true" className="text-[var(--crimson)]" size={18} />{hours ? `Hours: ${hours}` : ''}{hours && offers[0] ? ' · ' : ''}{offers[0] ? `PKR ${offers[0].discounted_price.toLocaleString()} per person` : ''}</li>
             )}
           </ul>
           <button type="button" aria-pressed={isFollowing} onClick={() => void toggleRestaurantFollow()} disabled={isLoadingFollow} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--border)] bg-white px-4 py-2 text-sm font-medium text-[var(--plum)] transition-colors hover:bg-[var(--surface-muted)]">
@@ -500,7 +500,7 @@ export default function RestaurantDetailView({
             <Image src={image} alt={`Dining at ${restaurant.name}`} fill sizes="(max-width: 1024px) 100vw, 380px" unoptimized className="object-cover" />
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-[var(--muted)]">
-              <span className="text-5xl" aria-hidden="true">ðŸ½ï¸</span>
+              <UtensilsCrossed aria-hidden="true" size={42} />
               <span className="esr-serif text-2xl text-[var(--plum)]">{restaurant.name}</span>
             </div>
           )}
@@ -517,9 +517,9 @@ export default function RestaurantDetailView({
           {category && <span>{category}</span>}
           {mapUrl && (
             <>
-              {category && <span aria-hidden="true">Â·</span>}
+              {category && <span aria-hidden="true">·</span>}
               <a href={mapUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 font-semibold text-[var(--crimson)] underline-offset-2 hover:underline">
-                Open map <span aria-hidden="true">â†—</span><span className="sr-only">(opens in new tab)</span>
+                Open map <span aria-hidden="true">↗</span><span className="sr-only">(opens in new tab)</span>
               </a>
             </>
           )}
@@ -548,7 +548,7 @@ export default function RestaurantDetailView({
                       {(offer.minimum_bill != null || offer.maximum_saving != null) && (
                         <p className="text-sm leading-6 text-[var(--muted)]">
                           {offer.minimum_bill != null && `Minimum bill PKR ${offer.minimum_bill.toLocaleString()}`}
-                          {offer.minimum_bill != null && offer.maximum_saving != null && ' Â· '}
+                          {offer.minimum_bill != null && offer.maximum_saving != null && ' · '}
                           {offer.maximum_saving != null && `Maximum saving PKR ${offer.maximum_saving.toLocaleString()}`}
                         </p>
                       )}
@@ -562,7 +562,7 @@ export default function RestaurantDetailView({
                       onClick={() => void openVoucherPanel(offer)}
                       className="esr-primary-button inline-flex min-h-11 items-center justify-center rounded-xl px-5 py-3 text-sm transition-colors"
                     >
-                      {claimedOfferIds.has(offer.id) ? 'View voucher â†’' : 'Avail discount â†’'}
+                      {claimedOfferIds.has(offer.id) ? 'View voucher →' : 'Avail discount →'}
                     </button>
                   </div>
 
@@ -595,7 +595,7 @@ export default function RestaurantDetailView({
                         <label htmlFor={`review-${offer.id}`} className="block text-sm font-semibold text-[var(--plum)]">Your review</label>
                         <textarea id={`review-${offer.id}`} required value={reviewText} onChange={(event) => setReviewText(event.target.value)} rows={3} placeholder="How was the food, service, or atmosphere?" className="w-full rounded-xl border border-[var(--border)] bg-white p-3 text-base text-[var(--foreground)] placeholder:text-[var(--muted)] focus-visible:ring-2 focus-visible:ring-[var(--crimson)]" />
                         <button type="submit" disabled={isSubmittingReview} className="esr-primary-button min-h-11 rounded-xl px-5 py-3 text-sm disabled:opacity-60">
-                          {isSubmittingReview ? 'Submitting reviewâ€¦' : 'Submit review & get voucher'}
+                          {isSubmittingReview ? 'Submitting review…' : 'Submit review & get voucher'}
                         </button>
                       </form>
                     )}
@@ -610,7 +610,7 @@ export default function RestaurantDetailView({
                               {copied ? <Check aria-hidden="true" size={16} /> : <Copy aria-hidden="true" size={16} />}{copied ? 'Copied' : 'Copy code'}
                             </button>
                           </div>
-                        ) : isClaiming ? <p className="text-sm text-[var(--muted)]">Preparing your voucherâ€¦</p> : null}
+                        ) : isClaiming ? <p className="text-sm text-[var(--muted)]">Preparing your voucher…</p> : null}
                         {demoMode && <p className="text-sm leading-6 text-[var(--muted)]">Dine-in only. Present your active ESR voucher before payment. Not combinable with other offers.</p>}
                       </div>
                     )}
@@ -632,7 +632,7 @@ export default function RestaurantDetailView({
             <p className="mt-1 text-sm text-[var(--muted)]">{reviewCount} {reviewCount === 1 ? 'review' : 'reviews'}</p>
           </div>
           <div role="img" aria-label={`Rated ${averageRating} out of 5 from ${reviewCount} reviews`} className="whitespace-nowrap text-2xl font-bold text-[var(--plum)] sm:text-[28px]">
-            <span aria-hidden="true">â˜…</span> {averageRating} / 5 overall
+            <span aria-hidden="true">★</span> {averageRating} / 5 overall
           </div>
         </div>
         <div className="flex flex-col items-end gap-2 min-[481px]:flex-row min-[481px]:justify-end">
@@ -657,7 +657,7 @@ export default function RestaurantDetailView({
           <ul className="m-0 flex list-none flex-col gap-3 p-0 sm:gap-4">
             {sortedReviews.slice(0, visibleReviewCount).map((review) => {
               const reviewerName = review.profiles?.full_name || 'ESR diner'
-              const rating = review.rating_overall?.toFixed(1) || 'â€”'
+              const rating = review.rating_overall?.toFixed(1) || '—'
               const reviewDate = new Date(review.created_at)
               const isoDate = Number.isNaN(reviewDate.getTime()) ? '' : reviewDate.toISOString().slice(0, 10)
               const formattedDate = Number.isNaN(reviewDate.getTime())
@@ -670,11 +670,11 @@ export default function RestaurantDetailView({
                     <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-muted)] text-base font-bold text-[var(--crimson)]">{reviewerName.trim().charAt(0).toUpperCase() || 'E'}</span>
                     <div className="min-w-0">
                       <p className="text-base font-bold text-[var(--plum)]">{reviewerName}</p>
-                      <p className="mt-1 text-sm text-[var(--muted)]">Diner review Â· <time dateTime={isoDate || undefined}>{formattedDate}</time></p>
+                      <p className="mt-1 text-sm text-[var(--muted)]">Diner review · <time dateTime={isoDate || undefined}>{formattedDate}</time></p>
                     </div>
                   </div>
                   <div role="img" aria-label={`Rated ${rating} out of 5`} className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full bg-[var(--surface-muted)] px-3 text-sm font-bold text-[var(--plum)]">
-                    <span aria-hidden="true">â˜…</span> {rating}
+                    <span aria-hidden="true">★</span> {rating}
                   </div>
                 </div>
                 <p className="text-base leading-[1.6] text-[var(--plum)]">{review.comment || 'No written comment.'}</p>

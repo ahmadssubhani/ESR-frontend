@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Image from 'next/image'
 import { useSearchParams, useRouter } from 'next/navigation'
-import { Heart, RefreshCw, UtensilsCrossed } from 'lucide-react'
+import { Heart, RefreshCw, Search as SearchIcon, Store, Tag, UtensilsCrossed } from 'lucide-react'
 import { toggleSaveOffer, createClient } from '@/lib/supabase/client'
 import type { Offer } from '@/types/database'
 import { WEBSITE_NEARBY_RADIUS_M, distanceMeters } from '@/lib/geo'
@@ -105,6 +105,33 @@ interface SearchSuggestion {
   term: string
   restaurantId?: string
   restaurant?: { name: string; city: string | null; area: string | null; address: string | null; category_names: string[] | null; lat: number | null; lng: number | null }
+}
+
+function suggestionTextParts(name: string, query: string) {
+  const normalizedName = name.toLocaleLowerCase()
+  const normalizedQuery = query.trim().toLocaleLowerCase()
+  if (!normalizedQuery) return [{ text: name, bold: true }]
+
+  let matchIndex = -1
+  let nextIndex = 0
+  while (nextIndex < normalizedName.length) {
+    const candidate = normalizedName.indexOf(normalizedQuery, nextIndex)
+    if (candidate < 0) break
+    const isWordStart = candidate === 0 || /[\s\p{P}\p{S}]/u.test(name[candidate - 1])
+    if (isWordStart) {
+      matchIndex = candidate
+      break
+    }
+    if (matchIndex < 0) matchIndex = candidate
+    nextIndex = candidate + 1
+  }
+  if (matchIndex < 0) return [{ text: name, bold: true }]
+
+  return [
+    { text: name.slice(0, matchIndex), bold: true },
+    { text: name.slice(matchIndex, matchIndex + normalizedQuery.length), bold: false },
+    { text: name.slice(matchIndex + normalizedQuery.length), bold: true },
+  ].filter((part) => part.text.length > 0)
 }
 
 interface Props {
@@ -341,7 +368,11 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
         const response = await fetch(`/api/restaurants/suggest?${params}`, { signal: controller.signal })
         const data = await response.json()
         if (!response.ok) throw new Error(data.error || 'Could not load suggestions.')
-        if (!controller.signal.aborted) setSuggestions(Array.isArray(data.suggestions) ? data.suggestions : [])
+        if (!controller.signal.aborted) {
+          const nextSuggestions = Array.isArray(data.suggestions) ? data.suggestions : []
+          setSuggestions(nextSuggestions)
+          setActiveSuggestionIndex(nextSuggestions.length > 0 ? 0 : -1)
+        }
       } catch (error) {
         if (!controller.signal.aborted) {
           setSuggestions([])
@@ -887,7 +918,16 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
                 aria-controls="restaurant-search-suggestions"
                 aria-activedescendant={activeSuggestionIndex >= 0 ? `restaurant-suggestion-${activeSuggestionIndex}` : undefined}
                 value={searchInput}
-                onFocus={() => { if (searchInput.trim().length >= 2) setSuggestionsOpen(true) }}
+                onFocus={() => {
+                  if (searchInput.trim().length >= 2) {
+                    setSuggestionsOpen(true)
+                    if (suggestions.length) setActiveSuggestionIndex(0)
+                  }
+                }}
+                onBlur={() => {
+                  setSuggestionsOpen(false)
+                  setActiveSuggestionIndex(-1)
+                }}
                 onChange={(e) => {
                   setSearchInput(e.target.value)
                   setSuggestionsOpen(e.target.value.trim().length >= 2)
@@ -910,18 +950,30 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
                   }
                 }}
                 placeholder="Search restaurants or dishes (e.g. biryani, kababjees)"
-                className="min-h-12 w-full rounded-xl border-0 bg-transparent px-3.5 py-2.5 text-base font-normal text-[var(--foreground)] placeholder:text-[var(--muted)] focus:outline-none focus-visible:!outline-none focus-visible:ring-0"
+                className={`min-h-12 w-full border-0 bg-transparent px-3.5 py-2.5 text-base font-normal text-[var(--foreground)] placeholder:text-[var(--muted)] focus:outline-none focus-visible:!outline-none focus-visible:ring-0 ${suggestionsOpen && searchInput.trim().length >= 2 ? 'rounded-t-xl rounded-b-none' : 'rounded-xl'}`}
               />
               {suggestionsOpen && searchInput.trim().length >= 2 && (
-                <ul id="restaurant-search-suggestions" role="listbox" aria-label="Search suggestions" className="absolute left-0 top-full z-50 mt-2 max-h-80 w-[min(36rem,calc(100vw-2rem))] overflow-y-auto rounded-2xl border border-[var(--border)] bg-white p-2 shadow-xl">
-                  {suggestionsLoading ? <li role="status" className="px-3 py-3 text-sm text-[var(--muted)]">Searching…</li> : suggestions.length === 0 ? <li role="status" className="px-3 py-3 text-sm text-[var(--muted)]">No matches</li> : suggestions.map((suggestion, index) => (
-                    <li key={suggestion.id} id={`restaurant-suggestion-${index}`} role="option" aria-selected={activeSuggestionIndex === index}>
-                      <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => chooseSuggestion(suggestion)} className={`flex min-h-12 w-full flex-col items-start rounded-xl px-3 py-2 text-left ${activeSuggestionIndex === index ? 'bg-[var(--surface-muted)]' : 'hover:bg-[var(--surface-muted)]'}`}>
-                        <span className="text-sm font-semibold text-[var(--plum)]">{suggestion.name}</span>
-                        <span className="text-xs text-[var(--muted)]">{suggestion.subtitle}</span>
-                      </button>
-                    </li>
-                  ))}
+                <ul id="restaurant-search-suggestions" role="listbox" aria-label="Search suggestions" className="absolute left-0 top-[calc(100%-6px)] z-50 w-full overflow-hidden rounded-b-xl border border-[var(--border)] bg-white shadow-lg">
+                  {suggestionsLoading && <li role="status" aria-label="Searching" className="h-0.5 w-full animate-pulse bg-[var(--crimson)]" />}
+                  {!suggestionsLoading && suggestions.length === 0 ? (
+                    <li role="status" className="flex min-h-11 items-center px-3.5 text-sm text-[var(--muted)]">No matches for &apos;{searchInput.trim()}&apos;</li>
+                  ) : suggestions.map((suggestion, index) => {
+                    const SuggestionIcon = suggestion.kind === 'restaurant' ? Store : suggestion.kind === 'category' ? Tag : SearchIcon
+                    const nameParts = suggestionTextParts(suggestion.name, searchInput)
+                    return (
+                      <li key={suggestion.id} id={`restaurant-suggestion-${index}`} role="option" aria-selected={activeSuggestionIndex === index}>
+                        <button type="button" onMouseDown={(event) => { event.preventDefault(); chooseSuggestion(suggestion) }} className={`flex min-h-11 w-full items-center gap-3 px-3.5 text-left text-sm transition-colors ${activeSuggestionIndex === index ? 'bg-[var(--surface-muted)]' : 'hover:bg-[var(--surface-muted)]'}`}>
+                          <SuggestionIcon aria-hidden="true" size={16} className="shrink-0 text-[var(--muted)]" />
+                          <span className="min-w-0 flex-1 truncate text-[var(--plum)]">
+                            {nameParts.map((part, partIndex) => part.bold
+                              ? <strong key={partIndex} className="font-semibold">{part.text}</strong>
+                              : <span key={partIndex} className="font-normal">{part.text}</span>)}
+                          </span>
+                          <span className="max-w-[42%] shrink-0 truncate text-xs text-[var(--muted)]">{suggestion.subtitle}</span>
+                        </button>
+                      </li>
+                    )
+                  })}
                 </ul>
               )}
             </div>
