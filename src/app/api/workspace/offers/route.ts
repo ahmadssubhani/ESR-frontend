@@ -13,6 +13,19 @@ async function getWorkspaceUser() {
   return { supabase, user, profile }
 }
 
+/** All offers of the owner's restaurant, including paused and expired ones. */
+export async function GET() {
+  const auth = await getWorkspaceUser()
+  if ('response' in auth) return auth.response
+  const { data, error } = await auth.supabase
+    .from('offers')
+    .select('id, restaurant_id, name, description, discount_percent, minimum_bill, maximum_saving, valid_from, valid_till, status, approval_status, is_redeemable, is_bumper, image_url, created_at, updated_at')
+    .eq('restaurant_id', auth.profile.restaurant_id as string)
+    .order('created_at', { ascending: false })
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  return NextResponse.json(data || [])
+}
+
 export async function POST(request: NextRequest) {
   const auth = await getWorkspaceUser()
   if ('response' in auth) return auth.response

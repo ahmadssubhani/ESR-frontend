@@ -298,7 +298,43 @@ components:
             properties:
               user_id:
                 type: string
+        review_responses:
+          type: object
+          nullable: true
+          description: The restaurant's public reply (by-restaurant and workspace lists)
+          properties:
+            response:
+              type: string
+            updated_at:
+              type: string
+              format: date-time
       additionalProperties: true
+    MenuItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        restaurant_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        price:
+          type: number
+          description: PKR
+        category:
+          type: string
+          nullable: true
+          example: Mains
+        photo_url:
+          type: string
+          nullable: true
+        available:
+          type: boolean
     Comment:
       type: object
       properties:
@@ -1311,6 +1347,30 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/restaurants/{id}/menu:
+    get:
+      tags:
+        - Restaurants
+      summary: Restaurant menu
+      security: []
+      description: Available dishes only, sorted by category then name. Returns an
+        empty list for places that are not in ESR.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Restaurant UUID
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Dishes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MenuItem"
   /api/restaurants/photo:
     get:
       tags:
@@ -2118,6 +2178,35 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
   /api/workspace/offers:
+    get:
+      tags:
+        - Restaurant workspace
+      summary: My restaurant's offers
+      security:
+        - bearerAuth: []
+      description: All offers including paused and expired ones (the public endpoints
+        only show active offers).
+      responses:
+        "200":
+          description: Offers, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Offer"
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Signed in, but this account is not allowed to do this
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
     post:
       tags:
         - Restaurant workspace
@@ -2315,6 +2404,224 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/workspace/menu:
+    get:
+      tags:
+        - Restaurant workspace
+      summary: My restaurant's dishes
+      security:
+        - bearerAuth: []
+      description: Includes unavailable dishes.
+      responses:
+        "200":
+          description: Dishes, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MenuItem"
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Signed in, but this account is not allowed to do this
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      tags:
+        - Restaurant workspace
+      summary: Add a dish
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  maxLength: 100
+                price:
+                  type: number
+                  minimum: 0
+                  description: PKR
+                category:
+                  type: string
+                  maxLength: 60
+                  nullable: true
+                description:
+                  type: string
+                  maxLength: 400
+                  nullable: true
+                photo_url:
+                  type: string
+                  nullable: true
+                  description: https URL (upload to Supabase storage first)
+                available:
+                  type: boolean
+                  default: true
+              required:
+                - name
+                - price
+            example:
+              name: Chicken Karahi (half)
+              price: 1800
+              category: Mains
+      responses:
+        "201":
+          description: Created dish
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MenuItem"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Signed in, but this account is not allowed to do this
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/workspace/menu/{id}:
+    patch:
+      tags:
+        - Restaurant workspace
+      summary: Edit a dish or mark it (un)available
+      security:
+        - bearerAuth: []
+      description: 'Send only the fields that change, e.g. `{ "available": false }`.'
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Dish UUID
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  maxLength: 100
+                price:
+                  type: number
+                  minimum: 0
+                  description: PKR
+                category:
+                  type: string
+                  maxLength: 60
+                  nullable: true
+                description:
+                  type: string
+                  maxLength: 400
+                  nullable: true
+                photo_url:
+                  type: string
+                  nullable: true
+                  description: https URL (upload to Supabase storage first)
+                available:
+                  type: boolean
+                  default: true
+            example:
+              available: false
+      responses:
+        "200":
+          description: Updated dish
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MenuItem"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Signed in, but this account is not allowed to do this
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      tags:
+        - Restaurant workspace
+      summary: Delete a dish
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Dish UUID
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Signed in, but this account is not allowed to do this
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/restaurant/verify-code:
     post:
       tags:
@@ -2385,6 +2692,148 @@ paths:
                 $ref: "#/components/schemas/Error"
         "410":
           description: Offer expired or paused
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/workspace/discounts:
+    get:
+      tags:
+        - Restaurant workspace
+      summary: Discount activity (claimed vouchers)
+      security:
+        - bearerAuth: []
+      description: "`issued` = claimed, waiting to be used at the restaurant.
+        `verified` = used; includes bill and saving."
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Filter by status
+          schema:
+            type: string
+            enum:
+              - issued
+              - verified
+        - name: limit
+          in: query
+          required: false
+          description: Page size (default 50, max 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: offset
+          in: query
+          required: false
+          description: Number of items to skip (default 0)
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: Claims, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                    voucher_code:
+                      type: string
+                    status:
+                      type: string
+                      enum:
+                        - issued
+                        - verified
+                        - expired
+                    bill_amount:
+                      type: number
+                      nullable: true
+                    saving_amount:
+                      type: number
+                      nullable: true
+                    used_at:
+                      type: string
+                      format: date-time
+                      description: When the diner claimed the code
+                    verified_at:
+                      type: string
+                      format: date-time
+                      nullable: true
+                    profiles:
+                      type: object
+                      properties:
+                        full_name:
+                          type: string
+                    offers:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Signed in, but this account is not allowed to do this
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/workspace/reviews:
+    get:
+      tags:
+        - Restaurant workspace
+      summary: Reviews of my restaurant, with my replies
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Page size (default 50, max 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: offset
+          in: query
+          required: false
+          description: Number of items to skip (default 0)
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: Reviews with review_responses, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Review"
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Signed in, but this account is not allowed to do this
           content:
             application/json:
               schema:

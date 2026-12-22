@@ -176,8 +176,25 @@ export const openApiDocument = {
           profiles: { type: 'object', properties: { full_name: { type: 'string' }, image_url: { type: 'string', nullable: true } } },
           review_images: { type: 'array', items: { type: 'object', properties: { image_url: { type: 'string' } } } },
           review_likes: { type: 'array', items: { type: 'object', properties: { user_id: { type: 'string' } } } },
+          review_responses: {
+            type: 'object', nullable: true, description: 'The restaurant\'s public reply (by-restaurant and workspace lists)',
+            properties: { response: { type: 'string' }, updated_at: { type: 'string', format: 'date-time' } },
+          },
         },
         additionalProperties: true,
+      },
+      MenuItem: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+          restaurant_id: { type: 'string', format: 'uuid' },
+          name: { type: 'string' },
+          description: { type: 'string', nullable: true },
+          price: { type: 'number', description: 'PKR' },
+          category: { type: 'string', nullable: true, example: 'Mains' },
+          photo_url: { type: 'string', nullable: true },
+          available: { type: 'boolean' },
+        },
       },
       Comment: {
         type: 'object',
@@ -449,6 +466,14 @@ export const openApiDocument = {
         responses: { '200': ok('Removed', { type: 'object', properties: { following: { type: 'boolean' } } }), ...E400, ...E401, ...E404 },
       },
     },
+    '/api/restaurants/{id}/menu': {
+      get: {
+        tags: ['Restaurants'], summary: 'Restaurant menu', security: publicAccess,
+        description: 'Available dishes only, sorted by category then name. Returns an empty list for places that are not in ESR.',
+        parameters: [pathParam('id', 'Restaurant UUID')],
+        responses: { '200': list('Dishes', ref('MenuItem')) },
+      },
+    },
     '/api/restaurants/photo': {
       get: {
         tags: ['Restaurants'], summary: 'Restaurant photo (image proxy)', security: publicAccess,
@@ -649,6 +674,11 @@ export const openApiDocument = {
 
     // ---------------------------------------------------------------- Restaurant workspace
     '/api/workspace/offers': {
+      get: {
+        tags: ['Restaurant workspace'], summary: 'My restaurant\'s offers', security: bearer,
+        description: 'All offers including paused and expired ones (the public endpoints only show active offers).',
+        responses: { '200': list('Offers, newest first', ref('Offer')), ...E401, ...E403 },
+      },
       post: {
         tags: ['Restaurant workspace'], summary: 'Create an offer', security: bearer,
         description: 'Restaurant owners only. The offer is created for the owner\'s restaurant. Active offers notify subscribed diners.',
@@ -683,6 +713,52 @@ export const openApiDocument = {
         responses: { '200': ok('Status updated'), ...E400, ...E401, ...E403, ...E404 },
       },
     },
+    '/api/workspace/menu': {
+      get: {
+        tags: ['Restaurant workspace'], summary: 'My restaurant\'s dishes', security: bearer,
+        description: 'Includes unavailable dishes.',
+        responses: { '200': list('Dishes, newest first', ref('MenuItem')), ...E401, ...E403 },
+      },
+      post: {
+        tags: ['Restaurant workspace'], summary: 'Add a dish', security: bearer,
+        requestBody: body({ ...{
+          type: 'object',
+          properties: {
+            name: { type: 'string', maxLength: 100 },
+            price: { type: 'number', minimum: 0, description: 'PKR' },
+            category: { type: 'string', maxLength: 60, nullable: true },
+            description: { type: 'string', maxLength: 400, nullable: true },
+            photo_url: { type: 'string', nullable: true, description: 'https URL (upload to Supabase storage first)' },
+            available: { type: 'boolean', default: true },
+          },
+        }, required: ['name', 'price'] }, { name: 'Chicken Karahi (half)', price: 1800, category: 'Mains' }),
+        responses: { '201': ok('Created dish', ref('MenuItem')), ...E400, ...E401, ...E403 },
+      },
+    },
+    '/api/workspace/menu/{id}': {
+      patch: {
+        tags: ['Restaurant workspace'], summary: 'Edit a dish or mark it (un)available', security: bearer,
+        description: 'Send only the fields that change, e.g. `{ "available": false }`.',
+        parameters: [pathParam('id', 'Dish UUID')],
+        requestBody: body({
+          type: 'object',
+          properties: {
+            name: { type: 'string', maxLength: 100 },
+            price: { type: 'number', minimum: 0, description: 'PKR' },
+            category: { type: 'string', maxLength: 60, nullable: true },
+            description: { type: 'string', maxLength: 400, nullable: true },
+            photo_url: { type: 'string', nullable: true, description: 'https URL (upload to Supabase storage first)' },
+            available: { type: 'boolean', default: true },
+          },
+        }, { available: false }),
+        responses: { '200': ok('Updated dish', ref('MenuItem')), ...E400, ...E401, ...E403, ...E404 },
+      },
+      delete: {
+        tags: ['Restaurant workspace'], summary: 'Delete a dish', security: bearer,
+        parameters: [pathParam('id', 'Dish UUID')],
+        responses: { '200': ok('Deleted'), ...E400, ...E401, ...E403, ...E404 },
+      },
+    },
     '/api/restaurant/verify-code': {
       post: {
         tags: ['Restaurant workspace'], summary: 'Verify a diner\'s voucher and apply the discount', security: bearer,
@@ -699,6 +775,36 @@ export const openApiDocument = {
           '409': fail('Code already used'),
           '410': fail('Offer expired or paused'),
         },
+      },
+    },
+    '/api/workspace/discounts': {
+      get: {
+        tags: ['Restaurant workspace'], summary: 'Discount activity (claimed vouchers)', security: bearer,
+        description: '`issued` = claimed, waiting to be used at the restaurant. `verified` = used; includes bill and saving.',
+        parameters: [queryParam('status', 'Filter by status', { type: 'string', enum: ['issued', 'verified'] }), ...paging(50)],
+        responses: {
+          '200': list('Claims, newest first', {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              voucher_code: { type: 'string' },
+              status: { type: 'string', enum: ['issued', 'verified', 'expired'] },
+              bill_amount: { type: 'number', nullable: true },
+              saving_amount: { type: 'number', nullable: true },
+              used_at: { type: 'string', format: 'date-time', description: 'When the diner claimed the code' },
+              verified_at: { type: 'string', format: 'date-time', nullable: true },
+              profiles: { type: 'object', properties: { full_name: { type: 'string' } } },
+              offers: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' } } },
+            },
+          }),
+          ...E400, ...E401, ...E403,
+        },
+      },
+    },
+    '/api/workspace/reviews': {
+      get: {
+        tags: ['Restaurant workspace'], summary: 'Reviews of my restaurant, with my replies', security: bearer, parameters: paging(50),
+        responses: { '200': list('Reviews with review_responses, newest first', ref('Review')), ...E401, ...E403 },
       },
     },
     '/api/workspace/review-responses': {

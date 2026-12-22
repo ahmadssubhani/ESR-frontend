@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { createClient, createServiceClient, getApiUser } from '@/lib/supabase/server'
 import { jsonApi } from '@/lib/api/cors'
+import type { SupabaseClient } from '@supabase/supabase-js'
 
 export async function OPTIONS(request: NextRequest) {
   return jsonApi(request, null, { status: 204 })
@@ -23,7 +24,8 @@ export async function POST(request: NextRequest) {
   }
 
   const admin = createServiceClient()
-  const { data, error } = await (admin as any)
+  // user_devices is not in the generated Database types yet, so use an untyped client here.
+  const { data, error } = await (admin as unknown as SupabaseClient)
     .from('user_devices')
     .upsert(
       {

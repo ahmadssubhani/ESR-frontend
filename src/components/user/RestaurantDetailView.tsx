@@ -135,6 +135,19 @@ function getGeneratedReviews(restaurant: Restaurant): Review[] {
   })
 }
 
+type MenuItem = {
+  id: string
+  name: string
+  description: string | null
+  price: number
+  category: string | null
+  photo_url: string | null
+}
+
+function formatPkr(value: number) {
+  return `PKR ${Number(value).toLocaleString('en-PK')}`
+}
+
 function readableDate(value: string) {
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? value.slice(0, 10) : date.toISOString().slice(0, 10)
@@ -168,6 +181,7 @@ export default function RestaurantDetailView({
   const [visibleReviewCount, setVisibleReviewCount] = useState(6)
   const [reviewSortAnnouncement, setReviewSortAnnouncement] = useState('')
   const [reviewsError, setReviewsError] = useState('')
+  const [menuItems, setMenuItems] = useState<MenuItem[]>([])
   const [isFollowing, setIsFollowing] = useState(false)
   const [followRecordId, setFollowRecordId] = useState<string | null>(isUuid(restaurant.id) ? restaurant.id : null)
   const [isLoadingFollow, setIsLoadingFollow] = useState(false)
@@ -227,6 +241,29 @@ export default function RestaurantDetailView({
   }, [expandedOfferId, panelStep])
 
   useEffect(() => {
+    if (demoMode || !isUuid(restaurant.id)) return
+    let active = true
+    fetch(`/api/restaurants/${encodeURIComponent(restaurant.id)}/menu`)
+      .then((response) => (response.ok ? response.json() : []))
+      .then((data) => {
+        if (active && Array.isArray(data)) setMenuItems(data as MenuItem[])
+      })
+      .catch((error) => console.error('Could not load the restaurant menu:', error))
+    return () => {
+      active = false
+    }
+  }, [demoMode, restaurant.id])
+
+  const menuByCategory = useMemo(() => {
+    const groups = new Map<string, MenuItem[]>()
+    for (const item of menuItems) {
+      const category = item.category?.trim() || 'Menu'
+      groups.set(category, [...(groups.get(category) || []), item])
+    }
+    return [...groups.entries()]
+  }, [menuItems])
+
+  useEffect(() => {
     if (demoMode || !isUuid(restaurant.id)) {
       return
     }
@@ -237,7 +274,12 @@ export default function RestaurantDetailView({
         const response = await fetch(`/api/reviews/by-restaurant/${encodeURIComponent(restaurant.id)}`)
         const data = await response.json()
         if (!response.ok) throw new Error(data.error || 'Could not load diner reviews.')
-        if (active && Array.isArray(data)) setReviews(data as Review[])
+        if (active && Array.isArray(data)) {
+          setReviews(data.map((row: Review & { review_responses?: { response?: string } | { response?: string }[] | null }) => {
+            const reply = Array.isArray(row.review_responses) ? row.review_responses[0] : row.review_responses
+            return { ...row, restaurant_response: row.restaurant_response || reply?.response || undefined }
+          }))
+        }
       } catch (error) {
         if (!active) return
         console.error('Could not load restaurant reviews:', error)
@@ -624,6 +666,37 @@ export default function RestaurantDetailView({
           </>
         ) : <p className="text-sm text-[var(--muted)]">There are no current offers at this restaurant.</p>}
       </section>
+
+      {menuByCategory.length > 0 && (
+        <section className="space-y-5" aria-labelledby="restaurant-menu-title">
+          <div>
+            <p className="esr-eyebrow">What&apos;s on the menu</p>
+            <h2 id="restaurant-menu-title" className="esr-serif mt-2 text-3xl font-normal sm:text-4xl">Menu</h2>
+          </div>
+          {menuByCategory.map(([category, items]) => (
+            <div key={category} className="space-y-3">
+              <h3 className="text-xs font-bold uppercase tracking-[0.18em] text-[var(--muted)]">{category}</h3>
+              <ul className="grid gap-3 sm:grid-cols-2">
+                {items.map((item) => (
+                  <li key={item.id} className="flex gap-4 rounded-[16px] border border-[var(--border)] bg-[var(--surface)] p-4">
+                    {item.photo_url && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={item.photo_url} alt="" loading="lazy" className="h-20 w-20 shrink-0 rounded-[12px] object-cover" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <p className="font-semibold">{item.name}</p>
+                        <p className="shrink-0 text-sm font-semibold text-[var(--crimson)]">{formatPkr(item.price)}</p>
+                      </div>
+                      {item.description && <p className="mt-1 text-sm text-[var(--muted)]">{item.description}</p>}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </section>
+      )}
 
       <section className="esr-reviews space-y-4 sm:space-y-5" aria-labelledby="diner-reviews-title">
         <div className="esr-review-summary grid gap-4 rounded-[20px] border border-[var(--border)] p-5 sm:grid-cols-[1fr_auto] sm:items-center sm:p-6">

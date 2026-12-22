@@ -27,7 +27,11 @@ Errors always come back as `{ "error": "message" }` with a matching HTTP status.
 `area` and `pageToken`. Use `GET /api/restaurants/suggest?q=` for search-as-you-type.
 
 **Restaurant page:** `GET /api/restaurants/{id}`, `GET /api/offers/by-restaurant/{id}`,
-`GET /api/reviews/by-restaurant/{id}`.
+`GET /api/restaurants/{id}/menu`, `GET /api/reviews/by-restaurant/{id}`.
+
+**Restaurant owner app:** offers (`/api/workspace/offers`), menu (`/api/workspace/menu`), discount activity
+(`/api/workspace/discounts`), reviews and replies (`/api/workspace/reviews`, `/api/workspace/review-responses`), voucher verification (`/api/restaurant/verify-code`), restaurant details
+(`PUT /api/restaurants/{id}`).
 
 **Get a discount (diner):** `POST /api/coupons/claim` with `{ offer_id }` returns `voucher_code`
 (e.g. `ESR-48392010`), which the diner shows at the restaurant. History: `GET /api/me/vouchers`.
