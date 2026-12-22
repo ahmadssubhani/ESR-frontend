@@ -22,6 +22,13 @@ info:
     restaurant sessions and vice versa.
 
 
+    **Send the token on public endpoints too** when the user is signed in:
+    reviewer and commenter names
+
+    (`profiles`) are only returned to signed-in users and are `null` for
+    anonymous requests.
+
+
     **Errors** always look like `{ "error": "message" }`.
 
 
@@ -782,6 +789,9 @@ paths:
           schema:
             type: integer
             minimum: 0
+      description: Show `voucher_code` while `status` is `issued`. After the
+        restaurant verifies it, `status` is `verified` with `bill_amount` and
+        `saving_amount`.
       responses:
         "200":
           description: Vouchers, newest first
@@ -791,7 +801,36 @@ paths:
                 type: array
                 items:
                   type: object
-                  additionalProperties: true
+                  properties:
+                    id:
+                      type: string
+                    offer_id:
+                      type: string
+                    voucher_code:
+                      type: string
+                      example: ESR-48392010
+                    status:
+                      type: string
+                      enum:
+                        - issued
+                        - verified
+                        - expired
+                    bill_amount:
+                      type: number
+                      nullable: true
+                    saving_amount:
+                      type: number
+                      nullable: true
+                    used_at:
+                      type: string
+                      format: date-time
+                      description: When the code was claimed
+                    verified_at:
+                      type: string
+                      format: date-time
+                      nullable: true
+                    offers:
+                      $ref: "#/components/schemas/Offer"
         "401":
           description: Missing or invalid Bearer token
           content:

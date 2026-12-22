@@ -59,6 +59,9 @@ export const openApiDocument = {
       '**Account types.** One login can be a *customer* (diner) and/or a *restaurant* owner. The `role` sent at',
       'login chooses which side is active. Customer-only endpoints return 403 for restaurant sessions and vice versa.',
       '',
+      '**Send the token on public endpoints too** when the user is signed in: reviewer and commenter names',
+      '(`profiles`) are only returned to signed-in users and are `null` for anonymous requests.',
+      '',
       '**Errors** always look like `{ "error": "message" }`.',
       '',
       '**Voucher flow.** Diner: `POST /api/coupons/claim` → shows `voucher_code` at the restaurant.',
@@ -321,7 +324,24 @@ export const openApiDocument = {
     '/api/me/vouchers': {
       get: {
         tags: ['Vouchers'], summary: 'My claimed vouchers', security: bearer, parameters: paging(50),
-        responses: { '200': list('Vouchers, newest first'), ...E401 },
+        description: 'Show `voucher_code` while `status` is `issued`. After the restaurant verifies it, `status` is `verified` with `bill_amount` and `saving_amount`.',
+        responses: {
+          '200': list('Vouchers, newest first', {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              offer_id: { type: 'string' },
+              voucher_code: { type: 'string', example: 'ESR-48392010' },
+              status: { type: 'string', enum: ['issued', 'verified', 'expired'] },
+              bill_amount: { type: 'number', nullable: true },
+              saving_amount: { type: 'number', nullable: true },
+              used_at: { type: 'string', format: 'date-time', description: 'When the code was claimed' },
+              verified_at: { type: 'string', format: 'date-time', nullable: true },
+              offers: ref('Offer'),
+            },
+          }),
+          ...E401,
+        },
       },
     },
     '/api/me/reviews': {

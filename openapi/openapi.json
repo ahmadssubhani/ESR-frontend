@@ -3,7 +3,7 @@
   "info": {
     "title": "ESR REST API",
     "version": "2.0.0",
-    "description": "JSON API for the ESR web and mobile apps.\n\n**Authentication.** Call `POST /api/auth/login` (or sign in with the Supabase SDK) and send\n`Authorization: Bearer <access_token>` on endpoints marked with a lock. Access tokens expire;\nrefresh them with `POST /api/auth/refresh`.\n\n**Account types.** One login can be a *customer* (diner) and/or a *restaurant* owner. The `role` sent at\nlogin chooses which side is active. Customer-only endpoints return 403 for restaurant sessions and vice versa.\n\n**Errors** always look like `{ \"error\": \"message\" }`.\n\n**Voucher flow.** Diner: `POST /api/coupons/claim` → shows `voucher_code` at the restaurant.\nRestaurant staff: `POST /api/restaurant/verify-code` with the code and bill amount → discount is applied once."
+    "description": "JSON API for the ESR web and mobile apps.\n\n**Authentication.** Call `POST /api/auth/login` (or sign in with the Supabase SDK) and send\n`Authorization: Bearer <access_token>` on endpoints marked with a lock. Access tokens expire;\nrefresh them with `POST /api/auth/refresh`.\n\n**Account types.** One login can be a *customer* (diner) and/or a *restaurant* owner. The `role` sent at\nlogin chooses which side is active. Customer-only endpoints return 403 for restaurant sessions and vice versa.\n\n**Send the token on public endpoints too** when the user is signed in: reviewer and commenter names\n(`profiles`) are only returned to signed-in users and are `null` for anonymous requests.\n\n**Errors** always look like `{ \"error\": \"message\" }`.\n\n**Voucher flow.** Diner: `POST /api/coupons/claim` → shows `voucher_code` at the restaurant.\nRestaurant staff: `POST /api/restaurant/verify-code` with the code and bill amount → discount is applied once."
   },
   "servers": [
     {
@@ -1126,6 +1126,7 @@
             }
           }
         ],
+        "description": "Show `voucher_code` while `status` is `issued`. After the restaurant verifies it, `status` is `verified` with `bill_amount` and `saving_amount`.",
         "responses": {
           "200": {
             "description": "Vouchers, newest first",
@@ -1135,7 +1136,47 @@
                   "type": "array",
                   "items": {
                     "type": "object",
-                    "additionalProperties": true
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "offer_id": {
+                        "type": "string"
+                      },
+                      "voucher_code": {
+                        "type": "string",
+                        "example": "ESR-48392010"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "issued",
+                          "verified",
+                          "expired"
+                        ]
+                      },
+                      "bill_amount": {
+                        "type": "number",
+                        "nullable": true
+                      },
+                      "saving_amount": {
+                        "type": "number",
+                        "nullable": true
+                      },
+                      "used_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When the code was claimed"
+                      },
+                      "verified_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                      },
+                      "offers": {
+                        "$ref": "#/components/schemas/Offer"
+                      }
+                    }
                   }
                 }
               }
