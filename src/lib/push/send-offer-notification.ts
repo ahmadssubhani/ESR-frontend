@@ -1,6 +1,7 @@
 import 'server-only'
 import { sendNotification, setVapidDetails } from 'web-push'
 import { createServiceClient } from '@/lib/supabase/server'
+import { isPubliclyVisible } from '@/lib/restaurant-visibility'
 import type { Database } from '@/types/database'
 
 type PushSubscriptionRow = Database['public']['Tables']['push_subscriptions']['Row']
@@ -144,6 +145,10 @@ export async function sendOfferNotification(offerId: string) {
   configureVapid()
   const offer = await loadOffer(offerId)
   if (!offer || offer.status !== 'active' || !offer.approval_status || new Date(offer.valid_till).getTime() <= Date.now()) return false
+  // Never announce offers of a restaurant diners cannot see (paused or under ESR review).
+  const { data: restaurant, error } = await createServiceClient().from('restaurants').select('is_active, needs_review').eq('id', offer.restaurant_id).single()
+  if (error) throw error
+  if (!isPubliclyVisible(restaurant)) return false
   if (!(await claimOffer(offer.id, 'notified_at'))) return false
   await sendToFollowers(offer, false)
   return true
