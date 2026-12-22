@@ -30,35 +30,25 @@ drop trigger if exists esr_restaurant_images_limit on public.restaurant_images;
 drop function if exists public.esr_restaurant_images_limit();
 update storage.buckets set file_size_limit = null, allowed_mime_types = null where id = 'restaurant-images';
 
--- 6. Policies as they were (recreate only those listed as existing in the pre-migration policy dump).
+-- 6. Policies exactly as they were live (captured by the migration before it dropped them).
 drop policy if exists restaurants_workspace_read on public.restaurants;
 drop policy if exists offers_workspace_read on public.offers;
 
-drop policy if exists restaurants_restaurant_profile on public.restaurants;
-create policy restaurants_restaurant_profile on public.restaurants for all
-  using (public.is_restaurant_for(id)) with check (public.is_restaurant_for(id));
-
-drop policy if exists offers_restaurant_profile on public.offers;
-create policy offers_restaurant_profile on public.offers for all
-  using (public.is_restaurant_for(restaurant_id)) with check (public.is_restaurant_for(restaurant_id));
-
-drop policy if exists "Owners can manage own restaurant" on public.restaurants;
-create policy "Owners can manage own restaurant" on public.restaurants for all
-  using (owner_id = auth.uid()) with check (owner_id = auth.uid());
-
-drop policy if exists "Owners can manage own offers" on public.offers;
-create policy "Owners can manage own offers" on public.offers for all
-  using (exists (select 1 from public.restaurants r where r.id = restaurant_id and r.owner_id = auth.uid()))
-  with check (exists (select 1 from public.restaurants r where r.id = restaurant_id and r.owner_id = auth.uid()));
-
-drop policy if exists "Owners can manage menu images" on public.restaurant_menu_images;
-create policy "Owners can manage menu images" on public.restaurant_menu_images for all
-  using (exists (select 1 from public.restaurants r where r.id = restaurant_id and r.owner_id = auth.uid()))
-  with check (exists (select 1 from public.restaurants r where r.id = restaurant_id and r.owner_id = auth.uid()));
-
-drop policy if exists "Users can insert own redemptions" on public.user_coupons;
-create policy "Users can insert own redemptions" on public.user_coupons for insert
-  with check (user_id = auth.uid() and public.is_customer_account());
+do $$
+declare
+  p record;
+  role_list text;
+begin
+  for p in select * from esr_private.policy_backup where migration = 'part1' order by id loop
+    select string_agg(case when r = 'public' then 'public' else quote_ident(r) end, ', ')
+      into role_list from unnest(p.roles) as r;
+    execute format('drop policy if exists %I on %I.%I', p.policyname, p.schemaname, p.tablename);
+    execute format('create policy %I on %I.%I as %s for %s to %s%s%s',
+      p.policyname, p.schemaname, p.tablename, p.permissive, p.cmd, role_list,
+      case when p.qual is not null then ' using (' || p.qual || ')' else '' end,
+      case when p.with_check is not null then ' with check (' || p.with_check || ')' else '' end);
+  end loop;
+end $$;
 
 -- 5, 4, 3. Guards.
 drop trigger if exists esr_user_coupons_guard on public.user_coupons;
@@ -81,5 +71,8 @@ alter table public.offers drop column if exists approval_state;
 -- 1. Helpers.
 drop function if exists public.esr_is_trusted_writer();
 drop function if exists public.esr_request_role();
+
+-- 0. The policy backup is kept (it is needed to undo parts 2 and 3 as well). Once every part has
+--    been undone and you no longer need it:  drop schema esr_private cascade;
 
 commit;

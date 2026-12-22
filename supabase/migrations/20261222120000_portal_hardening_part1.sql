@@ -11,6 +11,41 @@
 begin;
 
 -- ---------------------------------------------------------------------------------------------
+-- 0. Private copy of every policy this migration (or part 2/3) drops, so the undo scripts can
+--    recreate them exactly as they were live. Not exposed through the API.
+-- ---------------------------------------------------------------------------------------------
+create schema if not exists esr_private;
+revoke all on schema esr_private from public, anon, authenticated;
+
+create table if not exists esr_private.policy_backup (
+  id bigserial primary key,
+  migration text not null,
+  captured_at timestamptz not null default now(),
+  schemaname name not null,
+  tablename name not null,
+  policyname name not null,
+  permissive text not null,
+  roles name[] not null,
+  cmd text not null,
+  qual text,
+  with_check text,
+  unique (migration, schemaname, tablename, policyname)
+);
+
+insert into esr_private.policy_backup (migration, schemaname, tablename, policyname, permissive, roles, cmd, qual, with_check)
+select 'part1', schemaname, tablename, policyname, permissive, roles, cmd, qual, with_check
+from pg_policies
+where (schemaname, tablename, policyname) in (
+  ('public', 'restaurants', 'Owners can manage own restaurant'),
+  ('public', 'restaurants', 'restaurants_restaurant_profile'),
+  ('public', 'offers', 'Owners can manage own offers'),
+  ('public', 'offers', 'offers_restaurant_profile'),
+  ('public', 'restaurant_menu_images', 'Owners can manage menu images'),
+  ('public', 'user_coupons', 'Users can insert own redemptions')
+)
+on conflict (migration, schemaname, tablename, policyname) do nothing;
+
+-- ---------------------------------------------------------------------------------------------
 -- 1. Who is calling? Service role / direct SQL / admins are trusted; anon and signed-in users not.
 -- ---------------------------------------------------------------------------------------------
 create or replace function public.esr_request_role()
@@ -85,9 +120,10 @@ begin
        or new.restaurant_id is distinct from old.restaurant_id then
       raise exception 'Offer approval is managed by ESR administrators.' using errcode = '42501';
     end if;
-    -- Changing discount, terms or dates sends an approved or rejected offer back to review.
+    -- Changing name, discount, terms or dates sends an approved or rejected offer back to review.
     if old.approval_state <> 'pending' and (
-         new.discount_percent is distinct from old.discount_percent
+         new.name is distinct from old.name
+      or new.discount_percent is distinct from old.discount_percent
       or new.minimum_bill is distinct from old.minimum_bill
       or new.maximum_saving is distinct from old.maximum_saving
       or new.original_price is distinct from old.original_price

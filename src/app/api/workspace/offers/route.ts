@@ -1,6 +1,6 @@
-import { after, NextRequest, NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient, createClient, getApiUser } from '@/lib/supabase/server'
-import { sendOfferNotification } from '@/lib/push/send-offer-notification'
+import { PENDING_APPROVAL } from '@/lib/offer-approval'
 
 async function getWorkspaceUser() {
   const supabase = await createClient()
@@ -66,20 +66,13 @@ export async function POST(request: NextRequest) {
     image_url: null,
     valid_from: validFrom,
     valid_till: validTill,
-    approval_status: true,
+    // New owner offers wait for an ESR admin; diners see them once approved.
+    ...PENDING_APPROVAL,
     is_bumper: false,
     is_redeemable: true,
     status,
-  }).select('id').single()
+  }).select('id, approval_state').single()
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
-  if (status === 'active') {
-    after(async () => {
-      try {
-        await sendOfferNotification(offer.id)
-      } catch (notificationError) {
-        console.error(`Could not send notifications for offer ${offer.id}:`, notificationError)
-      }
-    })
-  }
+  // Diners are notified (push) when an admin approves the offer, not now.
   return NextResponse.json(offer, { status: 201 })
 }

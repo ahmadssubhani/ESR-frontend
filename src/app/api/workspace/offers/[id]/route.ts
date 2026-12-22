@@ -1,6 +1,7 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { createAdminClient, createClient, getApiUser } from '@/lib/supabase/server'
 import { sendOfferNotification } from '@/lib/push/send-offer-notification'
+import { approvalForOwnerSave } from '@/lib/offer-approval'
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -15,7 +16,11 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   if (!body || typeof body !== 'object') return NextResponse.json({ error: 'Invalid offer details.' }, { status: 400 })
   const data = body as Record<string, unknown>
   const admin = await createAdminClient()
-  const { data: current } = await admin.from('offers').select('id, restaurant_id').eq('id', id).maybeSingle()
+  const { data: current } = await admin
+    .from('offers')
+    .select('id, restaurant_id, name, description, discount_percent, minimum_bill, maximum_saving, valid_from, valid_till, approval_state')
+    .eq('id', id)
+    .maybeSingle()
   if (!current) return NextResponse.json({ error: 'Offer not found.' }, { status: 404 })
   const restaurantId = profile.restaurant_id
   if (current.restaurant_id !== profile.restaurant_id) {
@@ -31,10 +36,22 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     !validFrom || !validTill || new Date(validFrom) >= new Date(validTill)) {
     return NextResponse.json({ error: 'Enter valid offer details and a valid offer period.' }, { status: 400 })
   }
-  const { error } = await admin.from('offers').update({
+  const description = typeof data.description === 'string' ? data.description.trim() : ''
+  // Changing the name, terms, discount or dates of an approved (or rejected) offer sends it back
+  // to an ESR admin. The service-role key bypasses the database trigger, so it is enforced here.
+  const approval = approvalForOwnerSave(current, {
+    name: data.name,
+    description,
+    discount_percent: percent,
+    minimum_bill: minimum,
+    maximum_saving: maximum,
+    valid_from: validFrom,
+    valid_till: validTill,
+  })
+  const { data: updated, error } = await admin.from('offers').update({
     restaurant_id: restaurantId,
     name: data.name.trim(),
-    description: typeof data.description === 'string' ? data.description.trim() : '',
+    description,
     discount_percent: percent,
     minimum_bill: minimum,
     maximum_saving: maximum,
@@ -43,7 +60,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     valid_from: validFrom,
     valid_till: validTill,
     status: data.status === 'paused' ? 'paused' : 'active',
-  }).eq('id', id)
+    ...approval,
+  }).eq('id', id).select('approval_state').single()
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
   if (data.status !== 'paused') {
     after(async () => {
@@ -54,7 +72,10 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       }
     })
   }
-  return NextResponse.json({ message: 'Offer updated.' })
+  return NextResponse.json({
+    message: approval ? 'Offer updated and sent to ESR for approval.' : 'Offer updated.',
+    approval_state: updated?.approval_state,
+  })
 }
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {

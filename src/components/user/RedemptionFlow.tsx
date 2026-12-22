@@ -76,14 +76,24 @@ export default function RedemptionFlow({ id, offer, canReview, onClose }: Props)
         // Upload images to Supabase Storage
         if (images.length > 0) {
           const supabase = createClient()
+          const { data: { user } } = await supabase.auth.getUser()
+          let failedUploads = 0
           for (const file of images.slice(0, 5)) {
-            const ext = file.name.split('.').pop()
-            const path = `reviews/${offer.id}/${Date.now()}.${ext}`
-            const { data: uploaded } = await supabase.storage.from('review-images').upload(path, file)
-            if (uploaded) {
+            const ext = (file.name.split('.').pop() || 'jpg').replace(/[^\w]/g, '').toLowerCase()
+            // Files live in a folder named by the diner's user id (storage only allows own-folder writes).
+            const path = `${user?.id}/${offer.id}-${crypto.randomUUID()}.${ext}`
+            const { data: uploaded, error: uploadError } = user
+              ? await supabase.storage.from('review-images').upload(path, file, { contentType: file.type })
+              : { data: null, error: new Error('Not signed in') }
+            if (uploaded && !uploadError) {
               const { data: { publicUrl } } = supabase.storage.from('review-images').getPublicUrl(path)
               imageUrls.push(publicUrl)
+            } else {
+              failedUploads += 1
             }
+          }
+          if (failedUploads > 0) {
+            toast.error(`${failedUploads} photo${failedUploads === 1 ? '' : 's'} could not be uploaded. Your review is saved without ${failedUploads === 1 ? 'it' : 'them'}.`)
           }
         }
 

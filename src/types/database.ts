@@ -139,7 +139,12 @@ export type Database = {
           minimum_bill: number | null
           maximum_saving: number | null
           status: 'active' | 'paused'
+          /** Kept in sync with approval_state by the database (true only when approved). */
           approval_status: boolean
+          approval_state: 'pending' | 'approved' | 'rejected'
+          approval_note: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
           is_bumper: boolean
           is_redeemable: boolean
           notified_at: string | null
@@ -147,7 +152,12 @@ export type Database = {
           created_at: string
           updated_at: string
         }
-        Insert: Omit<Database['public']['Tables']['offers']['Row'], 'id' | 'created_at' | 'updated_at' | 'discount_percent' | 'minimum_bill' | 'maximum_saving' | 'status' | 'notified_at' | 'ending_soon_notified_at'> & {
+        Insert: Omit<Database['public']['Tables']['offers']['Row'], 'id' | 'created_at' | 'updated_at' | 'discount_percent' | 'minimum_bill' | 'maximum_saving' | 'status' | 'notified_at' | 'ending_soon_notified_at' | 'approval_status' | 'approval_state' | 'approval_note' | 'reviewed_at' | 'reviewed_by'> & {
+          approval_status?: boolean
+          approval_state?: 'pending' | 'approved' | 'rejected'
+          approval_note?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
           id?: string
           created_at?: string
           updated_at?: string
