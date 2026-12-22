@@ -14,10 +14,12 @@ import {
   setBrowserCookie,
 } from '@/lib/auth/auth-cookies'
 import { createClient } from '@/lib/supabase/client'
+import { signOutBrowserUser } from '@/lib/auth/browser-session'
 import { toast } from 'sonner'
 import { ButtonLoader } from '@/components/ui/loader'
 
 type AccountType = 'customer' | 'restaurant'
+type SignedInAccount = { email: string; roleLabel: string; destination: string }
 
 function LoginForm() {
   const router = useRouter()
@@ -32,6 +34,9 @@ function LoginForm() {
   const [error, setError] = useState(() => errorParam || '')
   const [status, setStatus] = useState(() => errorParam ? `Error: ${errorParam}` : '')
   const callbackRedirectStarted = useRef(false)
+  // Already signed in: say so and let the person continue or switch account, instead of leaving the page.
+  const [signedIn, setSignedIn] = useState<SignedInAccount | null>(null)
+  const [signingOut, setSigningOut] = useState(false)
 
   useEffect(() => {
     if (errorParam) toast.error(errorParam)
@@ -80,9 +85,13 @@ function LoginForm() {
           if (profileError) console.error('Could not resolve account role while leaving sign-in:', profileError.message)
           if (active) {
             const isRestaurant = profile?.role === 'restaurant' || profile?.role === 'owner' || (!profile && accountType === 'restaurant')
-            router.replace(isRestaurant
-              ? profile?.status === 'suspended' ? '/profile' : '/restaurant/overview'
-              : safeRedirectPath(searchParams.get('next'), '/user/offers'))
+            setSignedIn({
+              email: user.email || 'your account',
+              roleLabel: isRestaurant ? 'restaurant owner' : profile?.role === 'admin' ? 'ESR admin' : 'customer',
+              destination: isRestaurant
+                ? profile?.status === 'suspended' ? '/profile' : '/restaurant/overview'
+                : safeRedirectPath(searchParams.get('next'), '/user/offers'),
+            })
           }
           return
         }
@@ -102,6 +111,21 @@ function LoginForm() {
       active = false
     }
   }, [accountType, router, searchParams])
+
+  async function switchAccount() {
+    setSigningOut(true)
+    try {
+      await signOutBrowserUser()
+      setSignedIn(null)
+      setStatus('Signed out. Choose how you want to sign in.')
+      router.refresh()
+    } catch (signOutError) {
+      const message = signOutError instanceof Error ? signOutError.message : 'Could not sign out.'
+      setError(message)
+    } finally {
+      setSigningOut(false)
+    }
+  }
 
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -191,6 +215,21 @@ function LoginForm() {
       size="wide"
     >
       <section aria-label="Sign in to ESR" className="esr-card space-y-6 p-6 sm:p-8">
+        {signedIn && (
+          <div role="status" className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-4">
+            <p className="text-base text-[var(--plum)]">
+              You&apos;re already signed in as <strong className="break-all">{signedIn.email}</strong> ({signedIn.roleLabel}).
+            </p>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <button type="button" onClick={() => router.push(signedIn.destination)} disabled={signingOut} className="esr-primary-button flex min-h-11 flex-1 items-center justify-center rounded-xl px-4 text-sm font-semibold disabled:opacity-60">
+                Continue as {signedIn.roleLabel}
+              </button>
+              <button type="button" onClick={() => void switchAccount()} disabled={signingOut} className="esr-outline-button flex min-h-11 flex-1 items-center justify-center rounded-xl px-4 text-sm font-semibold disabled:opacity-60">
+                {signingOut ? <ButtonLoader label="Signing out…" /> : 'Sign out and use another account'}
+              </button>
+            </div>
+          </div>
+        )}
         <div>
           <label htmlFor="login-role" className="mb-2 block text-base font-semibold text-[var(--plum)]">Sign in as</label>
           <select
