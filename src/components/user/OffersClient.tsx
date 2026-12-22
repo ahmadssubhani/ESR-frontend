@@ -19,7 +19,6 @@ import { CATEGORIES, CITIES } from '@/lib/cities'
 import { toast } from 'sonner'
 import { InlineLoader, PageLoader } from '@/components/ui/loader'
 import RestaurantDetailView from '@/components/user/RestaurantDetailView'
-import { restaurantPhotoUrl } from '@/lib/restaurant-photo'
 
 interface RestaurantRecord {
   id: string
@@ -1322,7 +1321,7 @@ function OfferCard({
     restaurant?.cover_url ||
     restaurant?.logo_url ||
     offer?.image_url ||
-    restaurantPhotoUrl({ ...restaurant, name: restaurantName, category: restaurant?.categories?.name })
+    null
 
   const cuisine = restaurant?.categories?.name || ''
   const rawAddress = restaurant?.address || ''

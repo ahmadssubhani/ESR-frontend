@@ -5,7 +5,6 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { ArrowRight, PenLine } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { restaurantPhotoUrl } from '@/lib/restaurant-photo'
 import {
   mapReviewToFeedPost,
   type DbReview,
@@ -51,7 +50,7 @@ function RestaurantRow({ restaurant, detail }: { restaurant: FeedRestaurant; det
   return (
     <Link href={restaurantHref(restaurant.id)} className="flex min-h-12 items-center gap-3 rounded-lg text-sm text-[var(--plum)] hover:text-[var(--crimson)]">
       <span className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-[var(--surface-muted)]">
-        {restaurant.image && <Image src={restaurant.image} alt="" fill sizes="48px" unoptimized className="object-cover" />}
+        {restaurant.image && <Image src={restaurant.image} alt="" fill sizes="48px" className="object-cover" />}
       </span>
       <span className="min-w-0">
         <span className="block truncate font-bold">{restaurant.name}</span>
@@ -110,7 +109,7 @@ export default function FoodieFeedClient({
     let cancelled = false
     void createClient()
       .from('restaurants')
-      .select('id, name, city, area, cover_url, google_place_id, category_names')
+      .select('id, name, city, area, cover_url')
       .in('id', missing)
       .then(({ data }) => {
         if (cancelled || !data) return
@@ -120,7 +119,7 @@ export default function FoodieFeedClient({
             name: row.name,
             city: row.city,
             area: row.area,
-            image: restaurantPhotoUrl({ ...row, category: row.category_names?.[0] }),
+            image: row.cover_url,
           }))
         )
       })

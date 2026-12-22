@@ -11,9 +11,8 @@ import {
 } from '@/lib/foodie-feed'
 import { loadFoodieFeedReviews, loadFoodieFeedStories } from '@/lib/load-foodie-feed'
 import type { FeedDiscount, FeedRestaurant, FeedStory } from '@/components/user/feed/types'
-import { restaurantPhotoUrl } from '@/lib/restaurant-photo'
 
-const RESTAURANT_FIELDS = 'id, name, city, area, cover_url, google_place_id, category_names, lat, lng'
+const RESTAURANT_FIELDS = 'id, name, city, area, cover_url'
 
 type RestaurantRow = {
   id: string
@@ -21,10 +20,6 @@ type RestaurantRow = {
   city: string | null
   area: string | null
   cover_url: string | null
-  google_place_id: string | null
-  category_names: string[] | null
-  lat: number | null
-  lng: number | null
 }
 
 function toFeedRestaurant(row: RestaurantRow): FeedRestaurant {
@@ -33,7 +28,7 @@ function toFeedRestaurant(row: RestaurantRow): FeedRestaurant {
     name: row.name,
     city: row.city,
     area: row.area,
-    image: restaurantPhotoUrl({ ...row, category: row.category_names?.[0] }),
+    image: row.cover_url,
   }
 }
 
@@ -113,7 +108,7 @@ export default async function FoodieFeedPage() {
       restaurantId: restaurant.id,
       restaurantName: restaurant.name,
       city: restaurant.city,
-      image: restaurantPhotoUrl({ ...restaurant, category: restaurant.category_names?.[0] }),
+      image: restaurant.cover_url,
       discountPercent: offerPercent(best),
     })
     if (latestDiscounts.length === 3) break

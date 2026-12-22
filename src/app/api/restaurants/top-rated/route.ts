@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server'
-import { withPhoto } from '@/lib/restaurant-photo'
 import { createClient } from '@/lib/supabase/server'
 
 export async function GET() {
@@ -23,5 +22,5 @@ export async function GET() {
     })
     .sort((a, b) => b.avg_rating - a.avg_rating)
 
-  return NextResponse.json(sorted.map(withPhoto))
+  return NextResponse.json(sorted)
 }

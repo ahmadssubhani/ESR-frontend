@@ -21,7 +21,6 @@ import {
 } from '@/lib/foursquare'
 import { createServiceClient } from '@/lib/supabase/server'
 import { loadRestaurantSearchRows, normalizeRestaurantQuery, rankRestaurantMatches, restaurantMatchesQuery } from '@/lib/restaurant-search'
-import { restaurantPhotoUrl } from '@/lib/restaurant-photo'
 
 /**
  * GET /api/restaurants/search
@@ -73,7 +72,6 @@ type CatalogRow = {
   lng: number | null
   rating?: number | null
   geoapify_place_id: string | null
-  google_place_id?: string | null
   cover_url: string | null
   tags: string[] | null
   offers: OfferRow[] | null
@@ -176,7 +174,7 @@ async function loadCatalog(
     let query = supabase
       .from('restaurants')
       .select(
-        'id, name, address, city, area, category_names, lat, lng, geoapify_place_id, google_place_id, cover_url, tags, offers(id, name, description, original_price, discounted_price, image_url, valid_from, valid_till, minimum_bill, maximum_saving, approval_status, is_redeemable, is_bumper, status, created_at, updated_at)'
+        'id, name, address, city, area, category_names, lat, lng, geoapify_place_id, cover_url, tags, offers(id, name, description, original_price, discounted_price, image_url, valid_from, valid_till, minimum_bill, maximum_saving, approval_status, is_redeemable, is_bumper, status, created_at, updated_at)'
       )
       .eq('is_active', true)
       .or('needs_review.is.null,needs_review.eq.false')
@@ -336,7 +334,7 @@ export async function GET(request: NextRequest) {
   }
 
   const catalogPromise = q
-    ? loadRestaurantSearchRows<CatalogRow>(createServiceClient(), 'id, name, address, city, area, category_names, lat, lng, geoapify_place_id, google_place_id, cover_url, tags, offers(id, name, description, original_price, discounted_price, image_url, valid_from, valid_till, minimum_bill, maximum_saving, approval_status, is_redeemable, is_bumper, status, created_at, updated_at)', {
+    ? loadRestaurantSearchRows<CatalogRow>(createServiceClient(), 'id, name, address, city, area, category_names, lat, lng, geoapify_place_id, cover_url, tags, offers(id, name, description, original_price, discounted_price, image_url, valid_from, valid_till, minimum_bill, maximum_saving, approval_status, is_redeemable, is_bumper, status, created_at, updated_at)', {
         query: normalizeRestaurantQuery(q), city: hasCoords ? null : cityName, lat: hasCoords ? centre.lat : citySlug ? centre.lat : null,
         lng: hasCoords ? centre.lng : citySlug ? centre.lng : null, radiusM: hasCoords ? radiusM : null, limit: 500,
       }).then(({ rows, error }) => {
@@ -404,9 +402,7 @@ export async function GET(request: NextRequest) {
         ratingCount: null,
         category: primaryFsqCategoryLabel(place.categories),
         cuisine: fsqCuisineLabel(place.categories),
-        photoUrl: match
-          ? restaurantPhotoUrl({ ...match, category: match.category_names?.[0] })
-          : restaurantPhotoUrl({ name, lat, lng, category: fsqCuisineLabel(place.categories) || primaryFsqCategoryLabel(place.categories) }),
+        photoUrl: match?.cover_url ?? null,
         restaurantId: match?.id ?? null,
         offer: match ? pickActiveOffer(match.offers) : null,
       },
@@ -454,7 +450,7 @@ export async function GET(request: NextRequest) {
         ratingCount: null,
         category: 'restaurant',
         cuisine: restaurant.category_names?.[0] ?? null,
-        photoUrl: restaurantPhotoUrl({ ...restaurant, category: restaurant.category_names?.[0] }),
+        photoUrl: restaurant.cover_url,
         restaurantId: restaurant.id,
         offer: pickActiveOffer(restaurant.offers),
       })

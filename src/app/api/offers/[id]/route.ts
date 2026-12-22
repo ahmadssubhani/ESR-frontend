@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { withEmbeddedRestaurantPhoto } from '@/lib/restaurant-photo'
 import { createClient, getApiUser } from '@/lib/supabase/server'
 
 // Restaurant owners edit offers through PUT/PATCH /api/workspace/offers/{id}.
@@ -54,5 +53,5 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     .filter((n): n is number => n != null)
   const avg_rating = ratings.length ? ratings.reduce((a, b) => a + b, 0) / ratings.length : null
 
-  return NextResponse.json({ ...withEmbeddedRestaurantPhoto(offer), is_redeemable, can_review, avg_rating })
+  return NextResponse.json({ ...offer, is_redeemable, can_review, avg_rating })
 }

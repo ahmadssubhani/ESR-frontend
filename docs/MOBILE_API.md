@@ -26,10 +26,6 @@ Errors always come back as `{ "error": "message" }` with a matching HTTP status.
 `lahore, karachi, islamabad, rawalpindi, faisalabad, multan, gujranwala`), plus optional `q`, `category`,
 `area` and `pageToken`. Use `GET /api/restaurants/suggest?q=` for search-as-you-type.
 
-**Restaurant photos:** every restaurant comes with a picture: `photoUrl` in search results, and `photo_url` on
-restaurants (including the `restaurants` object inside offers). It is either a full URL or a relative
-`/api/restaurants/photo?...` path. Prefix relative paths with the API base URL and follow redirects.
-
 **Restaurant page:** `GET /api/restaurants/{id}`, `GET /api/offers/by-restaurant/{id}`,
 `GET /api/restaurants/{id}/menu`, `GET /api/reviews/by-restaurant/{id}`.
 

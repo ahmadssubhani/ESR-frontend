@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react'
 import { ArrowLeft, Star, MapPin, Clock, Heart, ChevronRight } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import RedemptionFlow from './RedemptionFlow'
-import { restaurantPhotoUrl } from '@/lib/restaurant-photo'
 import { toast } from 'sonner'
 
 interface Props {
@@ -72,12 +71,11 @@ export default function OfferDetail({ offer, restaurantTags, isLoggedIn }: Props
 
       {/* Hero Image */}
       <div className="relative h-56 rounded-2xl overflow-hidden bg-gray-100 mb-6">
-        {/* eslint-disable-next-line @next/next/no-img-element -- offer photos and the photo service come from several hosts */}
-        <img
-          src={(offer.image_url as string) || restaurantPhotoUrl({ ...(restaurant || {}), name: (restaurant?.name as string) || (offer.name as string) })}
-          alt={offer.name as string}
-          className="w-full h-full object-cover"
-        />
+        {(offer.image_url || (restaurant?.cover_url as string)) ? (
+          <img src={(offer.image_url || restaurant?.cover_url) as string} alt={offer.name as string} className="w-full h-full object-cover" />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center text-6xl">🍽️</div>
+        )}
         {discountPct > 0 && (
           <div className="absolute top-3 right-3 rounded-xl bg-[var(--crimson)] px-3 py-1.5 text-sm font-bold text-white">
             {discountPct}% OFF

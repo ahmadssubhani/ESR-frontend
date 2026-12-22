@@ -2,7 +2,6 @@ import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 import { Star, MapPin } from 'lucide-react'
 import { DEMO_RESTAURANTS } from '@/lib/demo-data'
-import { restaurantPhotoUrl } from '@/lib/restaurant-photo'
 
 export const dynamic = 'force-dynamic'
 
@@ -45,7 +44,7 @@ export default async function PopularPage() {
   const supabase = await createClient()
   const { data: restaurants, error } = await supabase
     .from('restaurants')
-    .select('id, name, city, area, cover_url, logo_url, google_place_id, category_names, lat, lng, categories(name), reviews(rating_overall, is_active)')
+    .select('id, name, city, area, cover_url, logo_url, category_names, categories(name), reviews(rating_overall, is_active)')
     .eq('is_active', true)
   if (error) throw error
 
@@ -56,10 +55,7 @@ export default async function PopularPage() {
     area: string | null
     cover_url: string | null
     logo_url: string | null
-    google_place_id: string | null
     category_names: string[] | null
-    lat: number | null
-    lng: number | null
     categories: { name: string | null } | { name: string | null }[] | null
     reviews: { rating_overall: number | null; is_active: boolean | null }[] | null
   }
@@ -97,8 +93,10 @@ export default async function PopularPage() {
               >
                 <span className="w-8 shrink-0 text-2xl font-bold text-[var(--muted)]">#{index + 1}</span>
                 <span className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-[var(--surface-muted)]">
-                  {/* eslint-disable-next-line @next/next/no-img-element -- photo service URL */}
-                  <img src={restaurantPhotoUrl({ ...restaurant, category: restaurant.cuisine })} alt="" loading="lazy" className="h-full w-full object-cover" />
+                  {(restaurant.cover_url || restaurant.logo_url) && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={(restaurant.cover_url || restaurant.logo_url) as string} alt="" loading="lazy" className="h-full w-full object-cover" />
+                  )}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-bold text-[var(--plum)]">{restaurant.name}</span>

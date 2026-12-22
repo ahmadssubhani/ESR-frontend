@@ -6,7 +6,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Check, ChevronDown, Clock3, Copy, Heart, MapPin, Star, UtensilsCrossed } from 'lucide-react'
 import { toast } from 'sonner'
 import { DEMO_POSTS } from '@/lib/demo-data'
-import { restaurantPhotoUrl } from '@/lib/restaurant-photo'
 import { Avatar } from '@/components/ui/avatar'
 
 interface Offer {
@@ -89,7 +88,7 @@ function discoverImage(restaurant: Restaurant, offers: Offer[]) {
     restaurant.cover_url ||
     restaurant.logo_url ||
     offers.find((offer) => offer.image_url)?.image_url ||
-    restaurantPhotoUrl(restaurant)
+    ''
   )
 }
 

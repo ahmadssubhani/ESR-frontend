@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { withPhoto } from '@/lib/restaurant-photo'
 import { createClient, createAdminClient, getApiUser } from '@/lib/supabase/server'
 
 export async function GET(_: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -12,7 +11,7 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ id: st
     .single()
 
   if (error) return NextResponse.json({ error: 'Restaurant not found' }, { status: 404 })
-  return NextResponse.json(withPhoto(data))
+  return NextResponse.json(data)
 }
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {

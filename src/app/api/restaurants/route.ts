@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { withPhoto } from '@/lib/restaurant-photo'
 import { parsePaging, sanitizeSearchTerm } from '@/lib/api/query'
 
 export async function GET(request: NextRequest) {
@@ -21,5 +20,5 @@ export async function GET(request: NextRequest) {
   const { data, error } = await query.range(offset, offset + limit - 1).order('created_at', { ascending: false })
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json((data || []).map(withPhoto))
+  return NextResponse.json(data)
 }
