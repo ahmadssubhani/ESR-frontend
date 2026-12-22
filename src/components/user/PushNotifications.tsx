@@ -25,6 +25,24 @@ export default function PushNotifications({ mode }: Props) {
   const [unsupported, setUnsupported] = useState(false)
   const [iosInstallRequired, setIosInstallRequired] = useState(false)
   const [permissionDenied, setPermissionDenied] = useState(false)
+  const [testing, setTesting] = useState(false)
+  const [testMessage, setTestMessage] = useState('')
+
+  async function sendTest() {
+    setTesting(true)
+    setTestMessage('')
+    setError('')
+    try {
+      const response = await fetch('/api/push/test', { method: 'POST' })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(result.error || 'Could not send the test notification.')
+      setTestMessage(`${result.message} It should appear within a few seconds.`)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not send the test notification.')
+    } finally {
+      setTesting(false)
+    }
+  }
 
   const refresh = useCallback(async () => {
     setUnsupported(!supportsWebPush())
@@ -115,12 +133,13 @@ export default function PushNotifications({ mode }: Props) {
           This browser does not support web push notifications. Try a supported browser or device.
         </p>
       ) : (
+        <div className="mt-4 flex flex-wrap gap-3">
         <button
           type="button"
           aria-pressed={Boolean(status?.enabled && status.subscribed)}
           onClick={() => void toggleNotifications()}
           disabled={loading || !status}
-          className="mt-4 inline-flex min-h-11 items-center justify-center rounded-xl border border-[var(--border)] bg-white px-5 text-sm font-semibold text-[var(--plum)] hover:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-60"
+          className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[var(--border)] bg-white px-5 text-sm font-semibold text-[var(--plum)] hover:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-60"
         >
           {loading
             ? 'Updating…'
@@ -128,7 +147,19 @@ export default function PushNotifications({ mode }: Props) {
               ? 'Turn off offer notifications'
               : 'Enable notifications'}
         </button>
+        {status?.subscribed && (
+          <button
+            type="button"
+            onClick={() => void sendTest()}
+            disabled={testing || loading}
+            className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[var(--border)] bg-white px-5 text-sm font-semibold text-[var(--plum)] hover:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {testing ? 'Sending…' : 'Send me a test notification'}
+          </button>
+        )}
+        </div>
       )}
+      <p role="status" aria-live="polite" className={testMessage ? 'mt-3 text-sm text-[var(--plum)]' : 'sr-only'}>{testMessage}</p>
       {error && !permissionDenied && (
         <p role="alert" className="mt-3 text-sm text-[var(--crimson)]">{error}</p>
       )}

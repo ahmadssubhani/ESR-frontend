@@ -2,6 +2,7 @@ import 'server-only'
 import { sendNotification, setVapidDetails } from 'web-push'
 import { createServiceClient } from '@/lib/supabase/server'
 import { isPubliclyVisible } from '@/lib/restaurant-visibility'
+import { vapidSubject } from '@/lib/push/vapid-subject'
 import type { Database } from '@/types/database'
 
 type PushSubscriptionRow = Database['public']['Tables']['push_subscriptions']['Row']
@@ -23,9 +24,9 @@ type OfferNotificationData = {
 function configureVapid() {
   const publicKey = process.env.VAPID_PUBLIC_KEY
   const privateKey = process.env.VAPID_PRIVATE_KEY
-  const subject = process.env.VAPID_SUBJECT
-  if (!publicKey || !privateKey || !subject?.startsWith('mailto:')) {
-    throw new Error('VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, and a mailto: VAPID_SUBJECT are required.')
+  const subject = vapidSubject(process.env.VAPID_SUBJECT)
+  if (!publicKey || !privateKey || !subject) {
+    throw new Error('VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, and VAPID_SUBJECT (an email address) are required.')
   }
   setVapidDetails(subject, publicKey, privateKey)
 }
@@ -111,6 +112,12 @@ async function sendToFollowers(offer: OfferNotificationData, endingSoon: boolean
     icon: '/icon.svg',
   })
 
+  await deliver(subscriptions, payload)
+}
+
+/** Sends one payload to each subscription; removes subscriptions the push service says are gone. */
+async function deliver(subscriptions: PushSubscriptionRow[], payload: string) {
+  const admin = createServiceClient()
   const results = await Promise.allSettled(subscriptions.map((subscription) =>
     sendNotification({
       endpoint: subscription.endpoint,
@@ -139,6 +146,23 @@ async function sendToFollowers(offer: OfferNotificationData, endingSoon: boolean
       console.error(`Could not remove expired push subscription ${expiredSubscriptions[index].id}:`, result.reason)
     }
   })
+  const delivered = results.filter((result) => result.status === 'fulfilled').length
+  return { delivered, expired: expiredSubscriptions.length, failed: results.length - delivered - expiredSubscriptions.length }
+}
+
+/** A test push to the signed-in person's own devices only, so they can check notifications work. */
+export async function sendTestNotification(userId: string) {
+  configureVapid()
+  const { data: subscriptions, error } = await createServiceClient().from('push_subscriptions').select('*').eq('user_id', userId)
+  if (error) throw error
+  if (!subscriptions?.length) return { delivered: 0, expired: 0, failed: 0, devices: 0 }
+  const payload = JSON.stringify({
+    title: 'ESR notifications are working',
+    body: 'You will get a notification like this when a restaurant you follow publishes a new offer.',
+    url: '/profile',
+    icon: '/icon.svg',
+  })
+  return { ...(await deliver(subscriptions, payload)), devices: subscriptions.length }
 }
 
 export async function sendOfferNotification(offerId: string) {
@@ -171,7 +195,11 @@ export async function sendEndingSoonOfferNotifications() {
 
   const results = await Promise.allSettled((offers ?? []).map(async ({ id }) => {
     const offer = await loadOffer(id)
-    if (!offer || !(await claimOffer(id, 'ending_soon_notified_at'))) return false
+    if (!offer) return false
+    // Hidden restaurants (paused or under ESR review) are never announced.
+    const { data: restaurant, error: restaurantError } = await admin.from('restaurants').select('is_active, needs_review').eq('id', offer.restaurant_id).single()
+    if (restaurantError) throw restaurantError
+    if (!isPubliclyVisible(restaurant) || !(await claimOffer(id, 'ending_soon_notified_at'))) return false
     await sendToFollowers(offer, true)
     return true
   }))
