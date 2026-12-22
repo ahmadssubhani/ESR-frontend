@@ -21,7 +21,7 @@ export default async function RestaurantDiscountsPage() {
   const { data: claims } = offerIds.length
     ? await ctx.supabase
         .from('user_coupons')
-        .select('id, voucher_code, status, bill_amount, saving_amount, used_at, profiles(full_name), coupons(code), offers(id, restaurants(name))')
+        .select('id, voucher_code, status, bill_amount, saving_amount, used_at, profiles!user_coupons_user_id_fkey(full_name), coupons(code), offers(id, restaurants(name))')
         .in('offer_id', offerIds)
         .order('used_at', { ascending: false })
         .limit(1000)

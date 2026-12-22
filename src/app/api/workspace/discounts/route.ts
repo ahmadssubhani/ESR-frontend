@@ -21,7 +21,7 @@ export async function GET(request: NextRequest) {
 
   let query = auth.supabase
     .from('user_coupons')
-    .select('id, voucher_code, status, bill_amount, saving_amount, used_at, verified_at, profiles(full_name), offers(id, name)')
+    .select('id, voucher_code, status, bill_amount, saving_amount, used_at, verified_at, profiles!user_coupons_user_id_fkey(full_name), offers(id, name)')
     .in('offer_id', offerIds)
   if (status) query = query.eq('status', status)
   const { data, error } = await query.order('used_at', { ascending: false }).range(offset, offset + limit - 1)

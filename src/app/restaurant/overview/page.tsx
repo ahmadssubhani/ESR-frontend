@@ -58,7 +58,7 @@ export default async function RestaurantOverviewPage() {
   if (offerIds.length) {
     const { data: claims } = await ctx.supabase
       .from('user_coupons')
-      .select('id, status, used_at, saving_amount, profiles(full_name), offers(name)')
+      .select('id, status, used_at, saving_amount, profiles!user_coupons_user_id_fkey(full_name), offers(name)')
       .in('offer_id', offerIds)
       .gte('used_at', since)
       .order('used_at', { ascending: false })

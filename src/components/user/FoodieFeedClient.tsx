@@ -81,7 +81,7 @@ export default function FoodieFeedClient({
         const { data } = await supabase
           .from('reviews')
           .select(
-            'id, user_id, comment, rating_overall, created_at, profiles(full_name, image_url), restaurants(id, name, cover_url), offers(name, image_url), review_images(image_url), review_likes(user_id), review_comments(id)'
+            'id, user_id, comment, rating_overall, created_at, profiles!reviews_user_id_fkey(full_name, image_url), restaurants(id, name, cover_url), offers(name, image_url), review_images(image_url), review_likes(user_id), review_comments(id)'
           )
           .eq('id', id)
           .eq('is_active', true)
