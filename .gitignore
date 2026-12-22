@@ -12,3 +12,5 @@ node_modules/
 # Local import inputs and scratch files
 posts.txt
 _stray/
+# TypeScript build cache
+*.tsbuildinfo

@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { createClient, getApiUser } from '@/lib/supabase/server'
 import { jsonApi } from '@/lib/api/cors'
+import { parsePaging } from '@/lib/api/query'
 
 export async function OPTIONS(request: NextRequest) {
   return jsonApi(request, null, { status: 204 })
@@ -16,8 +17,7 @@ export async function GET(request: NextRequest) {
   }
 
   const { searchParams } = new URL(request.url)
-  const limit = Math.min(parseInt(searchParams.get('limit') || '50', 10), 100)
-  const offset = parseInt(searchParams.get('offset') || '0', 10)
+  const { limit, offset } = parsePaging(searchParams, 50)
 
   const { data, error } = await supabase
     .from('user_coupons')

@@ -1,55 +1,55 @@
-# ESR Mobile API
+# ESR API for the mobile app
 
-## Base URL
+## Where to find everything
 
-Use your deployed Next.js origin:
-
-- **Production:** `https://esr-web-frontend.vercel.app/api` (Vercel project `esr-web-frontend`, team `esr6`)
-- **Local:** `http://localhost:3000/api`
-
-Set `ALLOWED_ORIGINS` to a comma-separated list of permitted browser origins for CORS. `NEXT_PUBLIC_APP_URL` and the Vercel deployment URL are also allowed.
+- **Interactive docs (try requests in the browser):** https://esr-frontend.vercel.app/api-docs
+- **OpenAPI spec (import into Postman, Insomnia or a code generator):** https://esr-frontend.vercel.app/api/openapi.json
+  (also committed as `openapi/openapi.json` and `openapi/openapi.yaml`)
+- **Base URL:** `https://esr-frontend.vercel.app` · local: `http://localhost:3000`
 
 ## Authentication
 
-**Option A (recommended):** Supabase client SDK in the mobile app (`signInWithPassword`, `refreshSession`).
+1. `POST /api/auth/signup` creates the account. It returns no tokens.
+2. `POST /api/auth/login` with `{ email, password, role }` returns `access_token` and `refresh_token`.
+   `role` is `customer` (diner app) or `restaurant` (owner/staff).
+3. Send `Authorization: Bearer <access_token>` on every endpoint marked with a lock in the docs.
+4. When the access token expires (`expires_in` seconds), call `POST /api/auth/refresh` with `{ refresh_token }`.
+5. `POST /api/auth/logout` signs out.
 
-**Option B:** REST helpers:
+You can also sign in with the Supabase SDK directly. Its access token works the same way.
 
-- `POST /api/auth/login` — `{ email, password }` → tokens
-- `POST /api/auth/signup` — `{ email, password, full_name?, phone?, gender?, role?, restaurant? }` → `201 { message, user: { id, email } }` (signup does not return tokens; call login separately)
-- `POST /api/auth/refresh` — `{ refresh_token }`
-- `POST /api/auth/logout` — optional `Authorization: Bearer …`
+Errors always come back as `{ "error": "message" }` with a matching HTTP status.
 
-Send `Authorization: Bearer <access_token>` on protected routes.
+## Main flows
 
-## New mobile endpoints
+**Discover:** `GET /api/restaurants/search` with either `lat` + `lng` (near me) or `city` (one of
+`lahore, karachi, islamabad, rawalpindi, faisalabad, multan, gujranwala`), plus optional `q`, `category`,
+`area` and `pageToken`. Use `GET /api/restaurants/suggest?q=` for search-as-you-type.
 
-- `GET /api/me/vouchers` — claimed vouchers for the current user
-- `GET /api/me/reviews` — reviews authored by the current user
-- `POST /api/devices/register` — `{ push_token, platform }` (requires `user_devices` migration)
+**Restaurant page:** `GET /api/restaurants/{id}`, `GET /api/offers/by-restaurant/{id}`,
+`GET /api/reviews/by-restaurant/{id}`.
 
-## One command: mobile APIs + Swagger
+**Get a discount (diner):** `POST /api/coupons/claim` with `{ offer_id }` returns `voucher_code`
+(e.g. `ESR-48392010`), which the diner shows at the restaurant. History: `GET /api/me/vouchers`.
 
-From `esr-web-frontend`:
+**Apply a discount (restaurant staff):** `POST /api/restaurant/verify-code` with `{ code, bill_amount }`
+returns `saving_amount`. Each code works once.
+
+**Save:** `POST/DELETE /api/restaurants/{id}/follow`, `GET /api/saved`.
+
+**Reviews and feed:** `POST /api/reviews`, `POST /api/reviews/{id}/like`, `GET/POST /api/reviews/{id}/comments`.
+
+**Push notifications:** `POST /api/devices/register` with `{ push_token, platform }`. Tokens are stored now;
+sending pushes to phones is not switched on yet.
+
+## Keeping the docs up to date (backend team)
+
+The spec is written by hand in `src/lib/openapi/spec.ts`. When you add, remove or change an endpoint,
+update that file, then run:
 
 ```bash
 npm run mobile:api
 ```
 
-This script:
-
-1. Patches all `/api` routes for **Bearer token** auth (`getApiUser`)
-2. Scans every Next.js + Flask JSON endpoint
-3. Writes **`openapi/openapi.yaml`**, **`openapi/openapi.json`**, **`openapi/mobile-api-manifest.json`**
-
-CI drift check: `npm run mobile:api:check`
-
-Optional enrichments (summaries, bodies): edit `openapi/enrichments.json` then re-run.
-
-## Documentation
-
-- Swagger UI: `/api-docs`
-- OpenAPI JSON: `/api/openapi.json`
-- Mobile manifest: `openapi/mobile-api-manifest.json`
-
-Scope: **esr-web-frontend** and Flask JSON routes only (`MY-esr` duplicate is excluded).
+This exports `openapi/openapi.json` and `openapi/openapi.yaml`. The live `/api/openapi.json` always serves
+the current `spec.ts`.

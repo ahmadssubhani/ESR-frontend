@@ -25,7 +25,7 @@ as $$
     select
       r.id::text as restaurant_id,
       r.name,
-      lower(concat_ws(' ', r.name, r.cuisine, r.area, r.category_names::text, to_jsonb(r)->>'category', to_jsonb(r)->>'tags', to_jsonb(r)->>'address', to_jsonb(r)->>'city')) as searchable,
+      lower(concat_ws(' ', r.name, to_jsonb(r)->>'cuisine', r.area, r.category_names::text, to_jsonb(r)->>'category', to_jsonb(r)->>'tags', to_jsonb(r)->>'address', to_jsonb(r)->>'city')) as searchable,
       case when p_lat is not null and p_lng is not null and r.lat is not null and r.lng is not null then
         6371000 * 2 * asin(sqrt(
           power(sin(radians(r.lat - p_lat) / 2), 2) +

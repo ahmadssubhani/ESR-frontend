@@ -9,8 +9,7 @@
     "lint": "eslint",
     "import:curated-restaurants": "tsx scripts/import-curated-restaurants.ts",
     "sync:openapi": "node scripts/sync-openapi.mjs",
-    "mobile:api": "node scripts/prepare-mobile-api.mjs",
-    "mobile:api:check": "node scripts/prepare-mobile-api.mjs --check"
+    "mobile:api": "node scripts/sync-openapi.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.7.0",

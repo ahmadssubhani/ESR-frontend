@@ -1,90 +1,382 @@
 openapi: 3.0.3
 info:
-  title: ESR Mobile & REST API
-  version: 1.0.0
-  description: Auto-generated from `npm run mobile:api`. Covers ESR web `/api/*`
-    routes. Authenticate with Bearer JWT from Supabase or `POST
-    /api/auth/login`.
+  title: ESR REST API
+  version: 2.0.0
+  description: >-
+    JSON API for the ESR web and mobile apps.
+
+
+    **Authentication.** Call `POST /api/auth/login` (or sign in with the
+    Supabase SDK) and send
+
+    `Authorization: Bearer <access_token>` on endpoints marked with a lock.
+    Access tokens expire;
+
+    refresh them with `POST /api/auth/refresh`.
+
+
+    **Account types.** One login can be a *customer* (diner) and/or a
+    *restaurant* owner. The `role` sent at
+
+    login chooses which side is active. Customer-only endpoints return 403 for
+    restaurant sessions and vice versa.
+
+
+    **Errors** always look like `{ "error": "message" }`.
+
+
+    **Voucher flow.** Diner: `POST /api/coupons/claim` → shows `voucher_code` at
+    the restaurant.
+
+    Restaurant staff: `POST /api/restaurant/verify-code` with the code and bill
+    amount → discount is applied once.
 servers:
-  - url: https://esr-web-frontend.vercel.app
-    description: Production (Next.js)
+  - url: https://esr-frontend.vercel.app
+    description: Production
   - url: http://localhost:3000
-    description: Local Next.js
+    description: Local development
 tags:
   - name: Auth
-    description: Login, signup, token refresh
+    description: Sign up, sign in, tokens
   - name: Profile
-  - name: Me
-    description: Current user vouchers & reviews
-  - name: Devices
-    description: Push token registration
+    description: The signed-in user
   - name: Restaurants
+    description: Discovery, search and restaurant details
   - name: Offers
-  - name: Coupons
+    description: Discounts published by restaurants
+  - name: Vouchers
+    description: Claiming and redeeming discount codes
+  - name: Saved
+    description: Saved restaurants and offers
   - name: Reviews
-  - name: Wishlist
+    description: Reviews, likes and comments (the foodie feed)
   - name: Feed
-  - name: API
+    description: Short-lived stories
+  - name: Notifications
+    description: Push notification registration
+  - name: Restaurant workspace
+    description: Endpoints for restaurant owner accounts
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Supabase access_token
+      description: Supabase access token
   schemas:
-    Error: &a2
+    Error:
       type: object
+      required:
+        - error
       properties:
         error:
           type: string
-    JsonObject: &a1
+    Session:
       type: object
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        expires_in:
+          type: integer
+          description: Seconds until access_token expires
+        token_type:
+          type: string
+          example: bearer
+        user:
+          type: object
+          additionalProperties: true
+    Profile:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        full_name:
+          type: string
+          nullable: true
+        phone:
+          type: string
+          nullable: true
+        gender:
+          type: string
+          nullable: true
+          enum:
+            - woman
+            - man
+            - non_binary
+            - prefer_not_to_say
+        image_url:
+          type: string
+          nullable: true
+        role:
+          type: string
+          enum:
+            - customer
+            - restaurant
+        restaurant_id:
+          type: string
+          format: uuid
+          nullable: true
+        status:
+          type: string
+          example: active
+      additionalProperties: true
+    Restaurant:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        address:
+          type: string
+          nullable: true
+        city:
+          type: string
+          nullable: true
+        area:
+          type: string
+          nullable: true
+        lat:
+          type: number
+          nullable: true
+        lng:
+          type: number
+          nullable: true
+        phone_number:
+          type: string
+          nullable: true
+        email:
+          type: string
+          nullable: true
+        category_names:
+          type: array
+          items:
+            type: string
+        tags:
+          type: array
+          items:
+            type: string
+        amenities:
+          type: array
+          items:
+            type: string
+        average_spend:
+          type: number
+          nullable: true
+          description: PKR per person
+        opening_hours:
+          type: string
+          nullable: true
+        cover_url:
+          type: string
+          nullable: true
+        logo_url:
+          type: string
+          nullable: true
+        image_url:
+          type: string
+          nullable: true
+        is_active:
+          type: boolean
+        is_featured:
+          type: boolean
+      additionalProperties: true
+    Offer:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        restaurant_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        discount_percent:
+          type: number
+          nullable: true
+        minimum_bill:
+          type: number
+          nullable: true
+          description: PKR
+        maximum_saving:
+          type: number
+          nullable: true
+          description: PKR cap on the discount
+        valid_from:
+          type: string
+          format: date-time
+        valid_till:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum:
+            - active
+            - paused
+        is_redeemable:
+          type: boolean
+        is_bumper:
+          type: boolean
+        image_url:
+          type: string
+          nullable: true
+        restaurants:
+          $ref: "#/components/schemas/Restaurant"
+      additionalProperties: true
+    Review:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        restaurant_id:
+          type: string
+          format: uuid
+        offer_id:
+          type: string
+          format: uuid
+          nullable: true
+        comment:
+          type: string
+          nullable: true
+        rating_overall:
+          type: number
+        rating_taste:
+          type: number
+          nullable: true
+        rating_ambiance:
+          type: number
+          nullable: true
+        rating_quality:
+          type: number
+          nullable: true
+        rating_money_value:
+          type: number
+          nullable: true
+        tags:
+          type: array
+          items:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+        profiles:
+          type: object
+          properties:
+            full_name:
+              type: string
+            image_url:
+              type: string
+              nullable: true
+        review_images:
+          type: array
+          items:
+            type: object
+            properties:
+              image_url:
+                type: string
+        review_likes:
+          type: array
+          items:
+            type: object
+            properties:
+              user_id:
+                type: string
+      additionalProperties: true
+    Comment:
+      type: object
+      properties:
+        id:
+          type: string
+        review_id:
+          type: string
+        user_id:
+          type: string
+        body:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        profiles:
+          type: object
+          properties:
+            full_name:
+              type: string
+            image_url:
+              type: string
+              nullable: true
+    SearchResult:
+      type: object
+      properties:
+        id:
+          type: string
+          description: ESR restaurant UUID, or a Foursquare place id for places not yet in
+            ESR
+        restaurantId:
+          type: string
+          nullable: true
+          description: ESR restaurant UUID when the place is in ESR; use it with
+            /api/restaurants/{id}
+        name:
+          type: string
+        address:
+          type: string
+        city:
+          type: string
+          nullable: true
+        area:
+          type: string
+          nullable: true
+        lat:
+          type: number
+          nullable: true
+        lng:
+          type: number
+          nullable: true
+        distanceM:
+          type: integer
+          description: Metres from the search centre (near-me searches)
+        category:
+          type: string
+        cuisine:
+          type: string
+          nullable: true
+        photoUrl:
+          type: string
+          nullable: true
+        offer:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: Best active ESR offer, if any
       additionalProperties: true
 paths:
-  /api/auth/activate-role:
+  /api/auth/signup:
     post:
-      summary: POST auth activate-role
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
       tags:
         - Auth
-      security: &a4
-        - bearerAuth: []
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: *a1
-  /api/auth/login:
-    post:
-      summary: Email/password login (mobile)
-      description: Returns Supabase access_token and refresh_token for Bearer auth.
-      tags:
-        - Auth
-      security: &a3 []
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
+      summary: Create an account
+      security: []
+      description: "Creates a customer or restaurant-owner account. Returns no tokens:
+        call `/api/auth/login` afterwards. A confirmation email may be sent
+        depending on Supabase settings. Restaurant sign-up also creates the
+        restaurant."
       requestBody:
         required: true
         content:
@@ -100,153 +392,11 @@ paths:
                   format: email
                 password:
                   type: string
-    options:
-      summary: OPTIONS auth login
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Auth
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-  /api/auth/logout:
-    post:
-      summary: POST auth logout
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Auth
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: *a1
-    options:
-      summary: OPTIONS auth logout
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Auth
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-  /api/auth/refresh:
-    post:
-      summary: Refresh access token
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Auth
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-                - refresh_token
-              properties:
-                refresh_token:
-                  type: string
-    options:
-      summary: OPTIONS auth refresh
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Auth
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-  /api/auth/signup:
-    post:
-      summary: Register new user
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Auth
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-                - email
-                - password
-              properties:
-                email:
-                  type: string
-                password:
-                  type: string
                   minLength: 8
                 full_name:
                   type: string
                 phone:
                   type: string
-                  description: Customer mobile number
                 gender:
                   type: string
                   enum:
@@ -260,43 +410,72 @@ paths:
                     - customer
                     - restaurant
                   default: customer
-    options:
-      summary: OPTIONS auth signup
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
+                restaurant:
+                  type: object
+                  description: Required when role is restaurant
+                  required:
+                    - name
+                    - phone_number
+                    - city
+                    - area
+                    - address
+                  properties:
+                    name:
+                      type: string
+                    phone_number:
+                      type: string
+                    city:
+                      type: string
+                    area:
+                      type: string
+                    address:
+                      type: string
+            example:
+              email: diner@example.com
+              password: secret123
+              full_name: Ayesha Khan
+              role: customer
+      responses:
+        "201":
+          description: Account created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  user:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                      email:
+                        type: string
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Restaurant account suspended
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Already registered as this account type
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/auth/login:
+    post:
       tags:
         - Auth
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-  /api/coupons/apply:
-    post:
-      summary: Apply coupon code
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Coupons
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
+      summary: Sign in with email and password
+      security: []
       requestBody:
         required: true
         content:
@@ -304,33 +483,1037 @@ paths:
             schema:
               type: object
               required:
-                - code
-                - coupon_offer
+                - email
+                - password
               properties:
-                code:
+                email:
                   type: string
-                coupon_offer:
+                  format: email
+                password:
                   type: string
-                  format: uuid
-  /api/coupons/claim:
-    post:
-      summary: Claim voucher for an offer
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Coupons
-      security: *a4
+                role:
+                  type: string
+                  enum:
+                    - customer
+                    - restaurant
+                  default: customer
+                  description: Which side of the account to activate
+            example:
+              email: diner@example.com
+              password: secret123
+              role: customer
       responses:
         "200":
-          description: OK
+          description: Signed in
           content:
             application/json:
-              schema: *a1
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "401":
-          description: Unauthorized
+          description: Wrong email or password
           content:
             application/json:
-              schema: *a2
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: No account of this type for this login
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/auth/refresh:
+    post:
+      tags:
+        - Auth
+      summary: Get a new access token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - refresh_token
+              properties:
+                refresh_token:
+                  type: string
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Invalid refresh token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/auth/logout:
+    post:
+      tags:
+        - Auth
+      summary: Sign out
+      security:
+        - bearerAuth: []
+      description: Send the Bearer token. Optionally send `refresh_token` in the body
+        to sign out only this device; without it all sessions are signed out.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refresh_token:
+                  type: string
+      responses:
+        "200":
+          description: Signed out
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/auth/activate-role:
+    post:
+      tags:
+        - Auth
+      summary: Switch the active account type
+      security:
+        - bearerAuth: []
+      description: For logins that are both a customer and a restaurant owner.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - role
+              properties:
+                role:
+                  type: string
+                  enum:
+                    - customer
+                    - restaurant
+      responses:
+        "200":
+          description: Activated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  role:
+                    type: string
+                  restaurant_id:
+                    type: string
+                    nullable: true
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Signed in, but this account is not allowed to do this
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/profile:
+    get:
+      tags:
+        - Profile
+      summary: My profile
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    put:
+      tags:
+        - Profile
+      summary: Update my profile
+      security:
+        - bearerAuth: []
+      description: Send only the fields you want to change. Omitted fields keep their
+        current value.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                full_name:
+                  type: string
+                  maxLength: 100
+                phone:
+                  type: string
+                  nullable: true
+                gender:
+                  type: string
+                  nullable: true
+                  enum:
+                    - woman
+                    - man
+                    - non_binary
+                    - prefer_not_to_say
+                image_url:
+                  type: string
+                  nullable: true
+                  description: https URL
+            example:
+              full_name: Ayesha Khan
+              phone: +92 300 1234567
+      responses:
+        "200":
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/me/vouchers:
+    get:
+      tags:
+        - Vouchers
+      summary: My claimed vouchers
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Page size (default 50, max 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: offset
+          in: query
+          required: false
+          description: Number of items to skip (default 0)
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: Vouchers, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/me/reviews:
+    get:
+      tags:
+        - Reviews
+      summary: Reviews I wrote
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Page size (default 20, max 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: offset
+          in: query
+          required: false
+          description: Number of items to skip (default 0)
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: Reviews, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Review"
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/restaurants/search:
+    get:
+      tags:
+        - Restaurants
+      summary: Search restaurants (main discovery endpoint)
+      security: []
+      description: Two modes. **Near me:** send `lat` and `lng` (optionally `radius`).
+        **City:** send `city` (optionally `area`). Combine with `q` (free text)
+        or `category`. Results mix ESR restaurants (with offers) and other
+        places nearby. Use `nextPageToken` as `pageToken` for the next page.
+      parameters:
+        - name: lat
+          in: query
+          required: false
+          description: Latitude for near-me search
+          schema:
+            type: number
+        - name: lng
+          in: query
+          required: false
+          description: Longitude for near-me search
+          schema:
+            type: number
+        - name: radius
+          in: query
+          required: false
+          description: Near-me radius in metres (100–5000, default 800)
+          schema:
+            type: integer
+        - name: city
+          in: query
+          required: false
+          description: City slug (required when lat/lng are not sent)
+          schema:
+            type: string
+            enum:
+              - lahore
+              - karachi
+              - islamabad
+              - rawalpindi
+              - faisalabad
+              - multan
+              - gujranwala
+        - name: area
+          in: query
+          required: false
+          description: Area or neighbourhood within the city, e.g. "Gulberg"
+          schema:
+            type: string
+        - name: q
+          in: query
+          required: false
+          description: "Free-text search: restaurant name, cuisine or dish (max 60 chars)"
+          schema:
+            type: string
+        - name: category
+          in: query
+          required: false
+          description: Category slug (ignored when q is sent)
+          schema:
+            type: string
+            enum:
+              - bbq
+              - biryani
+              - breakfast
+              - burger
+              - cafe
+              - chinese
+              - desserts
+              - fast-food
+              - karahi
+              - pizza
+        - name: pageToken
+          in: query
+          required: false
+          description: nextPageToken from the previous page
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Search results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  query:
+                    type: object
+                    additionalProperties: true
+                  results:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SearchResult"
+                  nextPageToken:
+                    type: string
+                    nullable: true
+                  catalogAvailable:
+                    type: boolean
+                  attribution:
+                    type: string
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Search provider not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/restaurants/suggest:
+    get:
+      tags:
+        - Restaurants
+      summary: Search-as-you-type suggestions
+      security: []
+      description: Up to 8 suggestions of kind restaurant, dish or category.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: What the user has typed so far
+          schema:
+            type: string
+        - name: city
+          in: query
+          required: false
+          description: City slug
+          schema:
+            type: string
+            enum:
+              - lahore
+              - karachi
+              - islamabad
+              - rawalpindi
+              - faisalabad
+              - multan
+              - gujranwala
+        - name: lat
+          in: query
+          required: false
+          description: Latitude (limits to nearby places)
+          schema:
+            type: number
+        - name: lng
+          in: query
+          required: false
+          description: Longitude
+          schema:
+            type: number
+      responses:
+        "200":
+          description: Suggestions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  suggestions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        kind:
+                          type: string
+                          enum:
+                            - restaurant
+                            - dish
+                            - category
+                        name:
+                          type: string
+                        subtitle:
+                          type: string
+                        term:
+                          type: string
+                          description: Text to put in the search box
+                        restaurantId:
+                          type: string
+                          nullable: true
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/restaurants:
+    get:
+      tags:
+        - Restaurants
+      summary: List active restaurants
+      security: []
+      parameters:
+        - name: search
+          in: query
+          required: false
+          description: Filter by name, city or address
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: Page size (default 20, max 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: offset
+          in: query
+          required: false
+          description: Number of items to skip (default 0)
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: Restaurants, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Restaurant"
+  /api/restaurants/featured:
+    get:
+      tags:
+        - Restaurants
+      summary: Featured restaurants
+      security: []
+      responses:
+        "200":
+          description: Restaurants
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Restaurant"
+  /api/restaurants/top-rated:
+    get:
+      tags:
+        - Restaurants
+      summary: Restaurants sorted by average rating
+      security: []
+      responses:
+        "200":
+          description: Restaurants with avg_rating and reviews_count
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Restaurant"
+  /api/restaurants/{id}:
+    get:
+      tags:
+        - Restaurants
+      summary: Restaurant details
+      security: []
+      description: Includes categories, reviews and menu images.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Restaurant UUID
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Restaurant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Restaurant"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    put:
+      tags:
+        - Restaurant workspace
+      summary: Update my restaurant
+      security:
+        - bearerAuth: []
+      description: "Restaurant owners only, and only their own restaurant. Send the
+        full set of fields: omitted optional fields are cleared."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Restaurant UUID
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - city
+                - area
+                - address
+                - phone_number
+              properties:
+                name:
+                  type: string
+                city:
+                  type: string
+                area:
+                  type: string
+                address:
+                  type: string
+                phone_number:
+                  type: string
+                email:
+                  type: string
+                category_names:
+                  type: array
+                  items:
+                    type: string
+                lat:
+                  type: number
+                lng:
+                  type: number
+                average_spend:
+                  type: number
+                opening_hours:
+                  type: string
+                amenities:
+                  type: array
+                  items:
+                    type: string
+                description:
+                  type: string
+                image_url:
+                  type: string
+                is_active:
+                  type: boolean
+                  default: true
+      responses:
+        "200":
+          description: Updated restaurant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Restaurant"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Signed in, but this account is not allowed to do this
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/restaurants/{id}/follow:
+    get:
+      tags:
+        - Saved
+      summary: Is this restaurant saved?
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Restaurant UUID, or a Foursquare place id from search
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Follow status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  following:
+                    type: boolean
+                  restaurant_id:
+                    type: string
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      tags:
+        - Saved
+      summary: Save a restaurant
+      security:
+        - bearerAuth: []
+      description: For a Foursquare place id (a search result without `restaurantId`),
+        send the place details in the body so ESR can store it. For an ESR UUID
+        no body is needed.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Restaurant UUID, or a Foursquare place id from search
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                address:
+                  type: string
+                city:
+                  type: string
+                area:
+                  type: string
+                lat:
+                  type: number
+                lng:
+                  type: number
+                category:
+                  type: string
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  following:
+                    type: boolean
+                  restaurant_id:
+                    type: string
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      tags:
+        - Saved
+      summary: Unsave a restaurant
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Restaurant UUID
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  following:
+                    type: boolean
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/restaurants/photo:
+    get:
+      tags:
+        - Restaurants
+      summary: Restaurant photo (image proxy)
+      security: []
+      description: "Returns image bytes. You do not build this URL yourself: use
+        `photoUrl` values from search results as-is."
+      parameters:
+        - name: ref
+          in: query
+          required: true
+          description: Photo reference
+          schema:
+            type: string
+        - name: kind
+          in: query
+          required: false
+          description: legacy or new
+          schema:
+            type: string
+            enum:
+              - legacy
+              - new
+      responses:
+        "200":
+          description: Image
+          content:
+            image/*:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/tags/{restaurantId}:
+    get:
+      tags:
+        - Restaurants
+      summary: Popular tags for a restaurant
+      security: []
+      parameters:
+        - name: restaurantId
+          in: path
+          required: true
+          description: Restaurant UUID
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Tags, most used first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                    no_of_times_used:
+                      type: integer
+  /api/offers:
+    get:
+      tags:
+        - Offers
+      summary: Active offers
+      security: []
+      parameters:
+        - name: search
+          in: query
+          required: false
+          description: Filter by offer or restaurant name
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: Page size (default 20, max 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: offset
+          in: query
+          required: false
+          description: Number of items to skip (default 0)
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: Offers, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Offer"
+  /api/offers/featured:
+    get:
+      tags:
+        - Offers
+      summary: Offers at featured restaurants
+      security: []
+      responses:
+        "200":
+          description: Offers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Offer"
+  /api/offers/bumper:
+    get:
+      tags:
+        - Offers
+      summary: Bumper (promotional banner) offers
+      security: []
+      description: Bumper offers are promotional and cannot be claimed as vouchers.
+      responses:
+        "200":
+          description: Offers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Offer"
+  /api/offers/by-restaurant/{restaurantId}:
+    get:
+      tags:
+        - Offers
+      summary: Active offers at a restaurant
+      security: []
+      parameters:
+        - name: restaurantId
+          in: path
+          required: true
+          description: Restaurant UUID
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Offers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Offer"
+  /api/offers/{id}:
+    get:
+      tags:
+        - Offers
+      summary: Offer details
+      security: []
+      description: With a Bearer token, `is_redeemable` and `can_review` reflect the
+        signed-in user (daily claim limit, already reviewed).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Offer UUID
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Offer with reviews and user-specific flags
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Offer"
+                  - type: object
+                    properties:
+                      is_redeemable:
+                        type: boolean
+                      can_review:
+                        type: boolean
+                      avg_rating:
+                        type: number
+                        nullable: true
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/coupons/claim:
+    post:
+      tags:
+        - Vouchers
+      summary: Claim a voucher code for an offer
+      security:
+        - bearerAuth: []
+      description: "Customer accounts only. Returns a code like `ESR-48392010` to show
+        at the restaurant. Claiming the same offer again within 24 hours returns
+        the same code (`already_claimed: true`). Limit: 5 claims per 24 hours."
       requestBody:
         required: true
         content:
@@ -343,74 +1526,561 @@ paths:
                 offer_id:
                   type: string
                   format: uuid
-  /api/coupons/{offerId}:
+      responses:
+        "200":
+          description: Voucher
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  claimed:
+                    type: boolean
+                  already_claimed:
+                    type: boolean
+                  voucher_code:
+                    type: string
+                    example: ESR-48392010
+                  claimed_at:
+                    type: string
+                    format: date-time
+                  message:
+                    type: string
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Signed in, but this account is not allowed to do this
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: Offer not claimable (paused, expired, bumper) or daily limit reached
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/saved:
     get:
-      summary: GET coupons {offerId}
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
       tags:
-        - Coupons
-      security: *a4
+        - Saved
+      summary: Everything I saved
+      security:
+        - bearerAuth: []
       responses:
         "200":
-          description: OK
+          description: Saved restaurants and offers
           content:
             application/json:
-              schema: *a1
+              schema:
+                type: object
+                properties:
+                  restaurants:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                  offers:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
         "401":
-          description: Unauthorized
+          description: Missing or invalid Bearer token
           content:
             application/json:
-              schema: *a2
-      parameters:
-        - name: offerId
-          in: path
-          required: true
-          schema:
-            type: string
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/wishlist:
+    get:
+      tags:
+        - Saved
+      summary: Saved offers
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Saved offers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
     post:
-      summary: POST coupons {offerId}
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
       tags:
-        - Coupons
-      security: *a4
+        - Saved
+      summary: Save an offer
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - offer_id
+              properties:
+                offer_id:
+                  type: string
+                  format: uuid
       responses:
         "200":
-          description: OK
+          description: Already saved
           content:
             application/json:
-              schema: *a1
+              schema:
+                type: object
+                additionalProperties: true
+        "201":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "401":
-          description: Unauthorized
+          description: Missing or invalid Bearer token
           content:
             application/json:
-              schema: *a2
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/wishlist/{offerId}:
+    delete:
+      tags:
+        - Saved
+      summary: Unsave an offer
+      security:
+        - bearerAuth: []
       parameters:
         - name: offerId
           in: path
           required: true
+          description: Offer UUID
           schema:
             type: string
+      responses:
+        "200":
+          description: Removed
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/reviews:
+    get:
+      tags:
+        - Reviews
+      summary: Reviews (highest rated first)
+      security: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Page size (default 20, max 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: offset
+          in: query
+          required: false
+          description: Number of items to skip (default 0)
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: Reviews
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Review"
+    post:
+      tags:
+        - Reviews
+      summary: Write a review
+      security:
+        - bearerAuth: []
+      description: Customer accounts only. Ratings are 1–5; send 0 or omit a category
+        rating to skip it. Upload images to Supabase storage first and send
+        their https URLs.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - restaurant_id
+                - rating_overall
+              properties:
+                restaurant_id:
+                  type: string
+                  format: uuid
+                offer_id:
+                  type: string
+                  format: uuid
+                  nullable: true
+                  description: Must belong to the restaurant
+                comment:
+                  type: string
+                  maxLength: 2000
+                rating_overall:
+                  type: number
+                  minimum: 1
+                  maximum: 5
+                rating_taste:
+                  type: number
+                  minimum: 0
+                  maximum: 5
+                rating_ambiance:
+                  type: number
+                  minimum: 0
+                  maximum: 5
+                rating_quality:
+                  type: number
+                  minimum: 0
+                  maximum: 5
+                rating_money_value:
+                  type: number
+                  minimum: 0
+                  maximum: 5
+                tags:
+                  type: array
+                  maxItems: 10
+                  items:
+                    type: string
+                    maxLength: 40
+                images:
+                  type: array
+                  maxItems: 10
+                  items:
+                    type: string
+                    description: https URL
+            example:
+              restaurant_id: 00000000-0000-4000-8000-000000000000
+              comment: Great karahi!
+              rating_overall: 4.5
+              tags:
+                - karahi
+      responses:
+        "201":
+          description: Created review
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Review"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Signed in, but this account is not allowed to do this
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/reviews/popular:
+    get:
+      tags:
+        - Reviews
+      summary: Recent reviews sorted by likes
+      security: []
+      responses:
+        "200":
+          description: Reviews with likes_count
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Review"
+  /api/reviews/by-restaurant/{restaurantId}:
+    get:
+      tags:
+        - Reviews
+      summary: Reviews for a restaurant
+      security: []
+      parameters:
+        - name: restaurantId
+          in: path
+          required: true
+          description: Restaurant UUID
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Reviews, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Review"
+  /api/reviews/{id}:
+    get:
+      tags:
+        - Reviews
+      summary: One review
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Review UUID
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Review
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Review"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/reviews/{id}/like:
+    post:
+      tags:
+        - Reviews
+      summary: Like or unlike a review (toggle)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Review UUID
+          schema:
+            type: string
+      responses:
+        "200":
+          description: New like state
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  liked:
+                    type: boolean
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/reviews/{id}/comments:
+    get:
+      tags:
+        - Reviews
+      summary: Comments on a review (oldest first, max 100)
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Review UUID
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Comments
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Comment"
+    post:
+      tags:
+        - Reviews
+      summary: Comment on a review
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Review UUID
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - body
+              properties:
+                body:
+                  type: string
+                  minLength: 1
+                  maxLength: 1000
+      responses:
+        "201":
+          description: Created comment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Comment"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/feed/stories:
+    get:
+      tags:
+        - Feed
+      summary: Active stories (last 24 hours, max 40)
+      security: []
+      responses:
+        "200":
+          description: Stories
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+    post:
+      tags:
+        - Feed
+      summary: Post a story
+      security:
+        - bearerAuth: []
+      description: Either upload a photo/video to Supabase storage and send
+        `media_url`, or send a public Instagram/Facebook `social_url`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                media_url:
+                  type: string
+                media_type:
+                  type: string
+                  enum:
+                    - image
+                    - video
+                  default: image
+                social_url:
+                  type: string
+                caption:
+                  type: string
+                  maxLength: 280
+                restaurant_id:
+                  type: string
+                  format: uuid
+      responses:
+        "201":
+          description: Created story
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/devices/register:
     post:
-      summary: Register push notification device
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
       tags:
-        - Devices
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
+        - Notifications
+      summary: Register a phone for push notifications
+      security:
+        - bearerAuth: []
+      description: "Call after login and whenever the push token changes. Note: the
+        server stores the token; sending pushes to phones is not enabled yet."
       requestBody:
         required: true
         content:
@@ -424,941 +2094,355 @@ paths:
                   type: string
                 platform:
                   type: string
-                  example: ios
-    options:
-      summary: OPTIONS devices register
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Devices
-      security: *a4
+                  enum:
+                    - ios
+                    - android
       responses:
-        "200":
-          description: OK
+        "201":
+          description: Registered device
           content:
             application/json:
-              schema: *a1
+              schema:
+                type: object
+                additionalProperties: true
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "401":
-          description: Unauthorized
+          description: Missing or invalid Bearer token
           content:
             application/json:
-              schema: *a2
-  /api/feed/stories:
-    get:
-      summary: GET feed stories
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Feed
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/workspace/offers:
     post:
-      summary: POST feed stories
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
       tags:
-        - Feed
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-  /api/me/reviews:
-    get:
-      summary: GET me reviews
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Me
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-    options:
-      summary: OPTIONS me reviews
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Me
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-  /api/me/vouchers:
-    get:
-      summary: GET me vouchers
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Me
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-    options:
-      summary: OPTIONS me vouchers
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Me
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-  /api/offers/bumper:
-    get:
-      summary: GET offers bumper
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Offers
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-  /api/offers/by-restaurant/{restaurantId}:
-    get:
-      summary: GET offers by-restaurant {restaurantId}
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Offers
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      parameters:
-        - name: restaurantId
-          in: path
-          required: true
-          schema:
-            type: string
-  /api/offers/featured:
-    get:
-      summary: GET offers featured
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Offers
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-  /api/offers:
-    get:
-      summary: List active offers
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Offers
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      parameters:
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            default: 20
-        - name: offset
-          in: query
-          schema:
-            type: integer
-            default: 0
-        - name: search
-          in: query
-          schema:
-            type: string
-    post:
-      summary: POST offers
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Offers
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-  /api/offers/{id}:
-    get:
-      summary: GET offers {id}
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Offers
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-    put:
-      summary: PUT offers {id}
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Offers
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-    delete:
-      summary: DELETE offers {id}
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Offers
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-  /api/openapi.json:
-    get:
-      summary: GET openapi.json
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - API
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-  /api/profile:
-    get:
-      summary: GET profile
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Profile
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-    put:
-      summary: Update profile
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Profile
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
+        - Restaurant workspace
+      summary: Create an offer
+      security:
+        - bearerAuth: []
+      description: Restaurant owners only. The offer is created for the owner's
+        restaurant. Active offers notify subscribed diners.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
+              required:
+                - name
+                - discount_percent
+                - valid_from
+                - valid_till
               properties:
-                full_name:
+                name:
                   type: string
-                phone:
+                description:
                   type: string
-                gender:
+                discount_percent:
+                  type: number
+                  minimum: 1
+                  maximum: 100
+                minimum_bill:
+                  type: number
+                  minimum: 0
+                  default: 0
+                maximum_saving:
+                  type: number
+                  nullable: true
+                  description: PKR cap; null for no cap
+                valid_from:
+                  type: string
+                  format: date-time
+                valid_till:
+                  type: string
+                  format: date-time
+                status:
                   type: string
                   enum:
-                    - woman
-                    - man
-                    - non_binary
-                    - prefer_not_to_say
-                  nullable: true
-                image_url:
-                  type: string
-  /api/restaurant/verify-code:
-    post:
-      summary: POST restaurant verify-code
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - API
-      security: *a4
+                    - active
+                    - paused
+                  default: active
+            example:
+              name: Karahi night
+              discount_percent: 25
+              minimum_bill: 1000
+              maximum_saving: 2500
+              valid_from: 2027-01-01
+              valid_till: 2027-12-31
       responses:
-        "200":
-          description: OK
+        "201":
+          description: Created
           content:
             application/json:
-              schema: *a1
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "401":
-          description: Unauthorized
+          description: Missing or invalid Bearer token
           content:
             application/json:
-              schema: *a2
-  /api/restaurants/featured:
-    get:
-      summary: GET restaurants featured
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Restaurants
-      security: *a3
-      responses:
-        "200":
-          description: OK
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Signed in, but this account is not allowed to do this
           content:
             application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-  /api/restaurants:
-    get:
-      summary: GET restaurants
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Restaurants
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-  /api/restaurants/search:
-    get:
-      summary: Search restaurants
-      description: Search the restaurant catalog and nearby places by city or
-        coordinates. Provide either a city slug or both latitude and longitude.
-      tags:
-        - Restaurants
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      parameters:
-        - name: city
-          in: query
-          description: City slug for city search.
-          schema:
-            type: string
-        - name: area
-          in: query
-          description: Optional area within the city.
-          schema:
-            type: string
-        - name: lat
-          in: query
-          description: Latitude for near-me search.
-          schema:
-            type: number
-        - name: lng
-          in: query
-          description: Longitude for near-me search.
-          schema:
-            type: number
-        - name: radius
-          in: query
-          description: Near-me radius in metres (100–5000).
-          schema:
-            type: integer
-            minimum: 100
-            maximum: 5000
-            default: 500
-        - name: category
-          in: query
-          description: Optional food category slug.
-          schema:
-            type: string
-        - name: q
-          in: query
-          description: Optional restaurant, cuisine, or dish search text.
-          schema:
-            type: string
-            maxLength: 60
-        - name: pageToken
-          in: query
-          description: Pagination token from the previous response.
-          schema:
-            type: string
-  /api/restaurants/top-rated:
-    get:
-      summary: GET restaurants top-rated
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Restaurants
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-  /api/restaurants/{id}:
-    get:
-      summary: GET restaurants {id}
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Restaurants
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-    put:
-      summary: PUT restaurants {id}
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Restaurants
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-  /api/reviews/by-restaurant/{restaurantId}:
-    get:
-      summary: GET reviews by-restaurant {restaurantId}
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Reviews
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      parameters:
-        - name: restaurantId
-          in: path
-          required: true
-          schema:
-            type: string
-  /api/reviews/popular:
-    get:
-      summary: GET reviews popular
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Reviews
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-  /api/reviews:
-    get:
-      summary: GET reviews
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Reviews
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-    post:
-      summary: POST reviews
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Reviews
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-  /api/reviews/{id}/comments:
-    get:
-      summary: GET reviews {id} comments
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Reviews
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-    post:
-      summary: POST reviews {id} comments
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Reviews
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-  /api/reviews/{id}/like:
-    post:
-      summary: POST reviews {id} like
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Reviews
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-  /api/reviews/{id}:
-    get:
-      summary: GET reviews {id}
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Reviews
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-  /api/tags/{restaurantId}:
-    get:
-      summary: GET tags {restaurantId}
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - API
-      security: *a3
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      parameters:
-        - name: restaurantId
-          in: path
-          required: true
-          schema:
-            type: string
-  /api/wishlist:
-    get:
-      summary: GET wishlist
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Wishlist
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-    post:
-      summary: POST wishlist
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Wishlist
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-  /api/wishlist/{offerId}:
-    delete:
-      summary: DELETE wishlist {offerId}
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - Wishlist
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
-      parameters:
-        - name: offerId
-          in: path
-          required: true
-          schema:
-            type: string
-  /api/workspace/offers:
-    post:
-      summary: POST workspace offers
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
-      tags:
-        - API
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/workspace/offers/{id}:
     put:
-      summary: PUT workspace offers {id}
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
       tags:
-        - API
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
+        - Restaurant workspace
+      summary: Edit an offer
+      security:
+        - bearerAuth: []
+      description: Send all fields (same body as create).
       parameters:
         - name: id
           in: path
           required: true
+          description: Offer UUID
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              description: Same fields as POST /api/workspace/offers
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Signed in, but this account is not allowed to do this
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
     patch:
-      summary: PATCH workspace offers {id}
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
       tags:
-        - API
-      security: *a4
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: *a1
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema: *a2
+        - Restaurant workspace
+      summary: Pause or activate an offer
+      security:
+        - bearerAuth: []
       parameters:
         - name: id
           in: path
           required: true
+          description: Offer UUID
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - status
+              properties:
+                status:
+                  type: string
+                  enum:
+                    - active
+                    - paused
+      responses:
+        "200":
+          description: Status updated
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Signed in, but this account is not allowed to do this
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/restaurant/verify-code:
+    post:
+      tags:
+        - Restaurant workspace
+      summary: Verify a diner's voucher and apply the discount
+      security:
+        - bearerAuth: []
+      description: Restaurant staff enter the code the diner shows and the bill before
+        discount. The saving is calculated from the offer (percent, minimum
+        bill, cap) and the code is marked as used.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - code
+                - bill_amount
+              properties:
+                code:
+                  type: string
+                  example: ESR-48392010
+                bill_amount:
+                  type: number
+                  minimum: 0
+                  description: PKR, before discount
+      responses:
+        "200":
+          description: Discount applied
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  saving_amount:
+                    type: number
+                    description: PKR
+        "400":
+          description: Invalid code format or bill below the minimum
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Signed in, but this account is not allowed to do this
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Unknown code, or not for this restaurant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Code already used
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "410":
+          description: Offer expired or paused
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/workspace/review-responses:
     post:
-      summary: POST workspace review-responses
-      description: "Mobile-ready REST endpoint. Send `Authorization: Bearer
-        <access_token>` when security is required."
       tags:
-        - API
-      security: *a4
+        - Restaurant workspace
+      summary: Publicly reply to a review
+      security:
+        - bearerAuth: []
+      description: Creates or replaces the restaurant's reply to a review of its own
+        restaurant.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - review_id
+                - response
+              properties:
+                review_id:
+                  type: string
+                  format: uuid
+                response:
+                  type: string
+                  maxLength: 2000
       responses:
         "200":
-          description: OK
+          description: Published
           content:
             application/json:
-              schema: *a1
+              schema:
+                type: object
+                additionalProperties: true
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "401":
-          description: Unauthorized
+          description: Missing or invalid Bearer token
           content:
             application/json:
-              schema: *a2
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Signed in, but this account is not allowed to do this
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"

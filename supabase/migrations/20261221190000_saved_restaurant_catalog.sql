@@ -14,6 +14,7 @@ create policy "ESR public read review-images"
   using (bucket_id = 'review-images');
 
 drop policy if exists "ESR auth upload review-images" on storage.objects;
+drop policy if exists "ESR auth upload own review-images" on storage.objects;
 create policy "ESR auth upload own review-images"
   on storage.objects for insert to authenticated
   with check (

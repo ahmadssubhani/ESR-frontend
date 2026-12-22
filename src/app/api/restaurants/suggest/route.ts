@@ -35,11 +35,11 @@ export async function GET(request: NextRequest) {
   const supabase = createServiceClient()
   const databaseSearch = await loadRestaurantSearchRows<{
     id: string; name: string; city: string | null; area: string | null; address: string | null
-    category_names: string[] | null; cuisine: string | null; lat: number | null; lng: number | null; rating: number | null
-  }>(supabase, 'id, name, city, area, address, category_names, cuisine, lat, lng, rating', {
+    category_names: string[] | null; cuisine?: string | null; lat: number | null; lng: number | null; rating?: number | null
+  }>(supabase, 'id, name, city, area, address, category_names, lat, lng', {
     query: q, city: hasCoords ? null : city?.name, lat: hasCoords ? lat : city?.lat,
     lng: hasCoords ? lng : city?.lng, radiusM: hasCoords ? WEBSITE_NEARBY_RADIUS_M : null,
-    limit: 2000,
+    limit: 200,
   })
   if (databaseSearch.error) return NextResponse.json({ error: databaseSearch.error }, { status: 503 })
   const [dishesResult] = await Promise.all([

@@ -70,7 +70,7 @@ type CatalogRow = {
   cuisine?: string | null
   lat: number | null
   lng: number | null
-  rating: number | null
+  rating?: number | null
   geoapify_place_id: string | null
   cover_url: string | null
   tags: string[] | null
@@ -334,9 +334,9 @@ export async function GET(request: NextRequest) {
   }
 
   const catalogPromise = q
-    ? loadRestaurantSearchRows<CatalogRow>(createServiceClient(), 'id, name, address, city, area, category_names, cuisine, lat, lng, rating, geoapify_place_id, cover_url, tags, offers(id, name, description, original_price, discounted_price, image_url, valid_from, valid_till, minimum_bill, maximum_saving, approval_status, is_redeemable, is_bumper, status, created_at, updated_at)', {
+    ? loadRestaurantSearchRows<CatalogRow>(createServiceClient(), 'id, name, address, city, area, category_names, lat, lng, geoapify_place_id, cover_url, tags, offers(id, name, description, original_price, discounted_price, image_url, valid_from, valid_till, minimum_bill, maximum_saving, approval_status, is_redeemable, is_bumper, status, created_at, updated_at)', {
         query: normalizeRestaurantQuery(q), city: hasCoords ? null : cityName, lat: hasCoords ? centre.lat : citySlug ? centre.lat : null,
-        lng: hasCoords ? centre.lng : citySlug ? centre.lng : null, radiusM: hasCoords ? radiusM : null, limit: 10000,
+        lng: hasCoords ? centre.lng : citySlug ? centre.lng : null, radiusM: hasCoords ? radiusM : null, limit: 500,
       }).then(({ rows, error }) => {
         if (error) { console.error('search: shared restaurant lookup failed', error); return null }
         return rows

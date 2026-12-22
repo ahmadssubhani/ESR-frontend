@@ -93,6 +93,8 @@ export function rankRestaurantMatches<T extends { name: string; lat?: number | n
   })
 }
 
+const ID_BATCH_SIZE = 150
+
 export async function loadRestaurantSearchRows<T>(
   supabase: SupabaseClient,
   select: string,
@@ -111,9 +113,17 @@ export async function loadRestaurantSearchRows<T>(
   if (matchError) return { rows: [], error: matchError.message }
   const ranked = (matches || []) as RestaurantSearchMatch[]
   if (!ranked.length) return { rows: [], error: null }
-  const { data, error } = await supabase.from('restaurants').select(select).eq('is_active', true).in('id', ranked.map((row) => row.restaurant_id))
-  if (error) return { rows: [], error: error.message }
-  const byId = new Map(((data || []) as unknown as Array<T & { id: string }>).map((row) => [String(row.id), row]))
+  // Fetch rows in small batches: thousands of IDs in one `in()` filter exceed URL length limits.
+  const ids = ranked.map((row) => row.restaurant_id)
+  const batches: string[][] = []
+  for (let i = 0; i < ids.length; i += ID_BATCH_SIZE) batches.push(ids.slice(i, i + ID_BATCH_SIZE))
+  const results = await Promise.all(batches.map((batch) =>
+    supabase.from('restaurants').select(select).eq('is_active', true).in('id', batch)
+  ))
+  const failed = results.find((result) => result.error)
+  if (failed?.error) return { rows: [], error: failed.error.message }
+  const data = results.flatMap((result) => (result.data || []) as unknown[])
+  const byId = new Map((data as Array<T & { id: string }>).map((row) => [String(row.id), row]))
   return { rows: ranked.flatMap((match) => {
     const row = byId.get(match.restaurant_id)
     return row ? [row as T] : []
