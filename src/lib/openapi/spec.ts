@@ -136,6 +136,7 @@ export const openApiDocument = {
           cover_url: { type: 'string', nullable: true },
           logo_url: { type: 'string', nullable: true },
           image_url: { type: 'string', nullable: true },
+          photo_url: { type: 'string', description: 'Always set. Show this image for the restaurant. It is the uploaded cover, or a relative `/api/restaurants/photo?...` URL (prefix it with the API base URL) that returns the venue photo or a cuisine-matched food photo.' },
           is_active: { type: 'boolean' },
           is_featured: { type: 'boolean' },
         },
@@ -224,7 +225,7 @@ export const openApiDocument = {
           distanceM: { type: 'integer', description: 'Metres from the search centre (near-me searches)' },
           category: { type: 'string' },
           cuisine: { type: 'string', nullable: true },
-          photoUrl: { type: 'string', nullable: true },
+          photoUrl: { type: 'string', description: 'Always set. Absolute image URL, or a relative `/api/restaurants/photo?...` URL to prefix with the API base URL.' },
           offer: { type: 'object', nullable: true, additionalProperties: true, description: 'Best active ESR offer, if any' },
         },
         additionalProperties: true,
@@ -496,10 +497,16 @@ export const openApiDocument = {
     },
     '/api/restaurants/photo': {
       get: {
-        tags: ['Restaurants'], summary: 'Restaurant photo (image proxy)', security: publicAccess,
-        description: 'Returns image bytes. You do not build this URL yourself: use `photoUrl` values from search results as-is.',
-        parameters: [{ ...queryParam('ref', 'Photo reference'), required: true }, queryParam('kind', 'legacy or new', { type: 'string', enum: ['legacy', 'new'] })],
-        responses: { '200': { description: 'Image', content: { 'image/*': { schema: { type: 'string', format: 'binary' } } } }, ...E400 },
+        tags: ['Restaurants'], summary: 'Restaurant photo', security: publicAccess,
+        description: 'Always returns an image: the Google venue photo when available, otherwise a 302 redirect to a cuisine-matched food photo. You do not build this URL yourself: use `photo_url` / `photoUrl` values from other endpoints as-is (they are relative, so prefix the API base URL). Follow redirects.',
+        parameters: [
+          queryParam('place', 'Google place id'),
+          queryParam('name', 'Venue name (with lat/lng or city)'),
+          queryParam('ref', 'Google photo reference'),
+          queryParam('kind', 'legacy or new', { type: 'string', enum: ['legacy', 'new'] }),
+          queryParam('c', 'Cuisine hint for the fallback photo'),
+        ],
+        responses: { '200': { description: 'Image', content: { 'image/*': { schema: { type: 'string', format: 'binary' } } } }, '302': { description: 'Redirect to a fallback food photo' } },
       },
     },
     '/api/tags/{restaurantId}': {

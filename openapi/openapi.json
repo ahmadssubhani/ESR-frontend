@@ -233,6 +233,10 @@
             "type": "string",
             "nullable": true
           },
+          "photo_url": {
+            "type": "string",
+            "description": "Always set. Show this image for the restaurant. It is the uploaded cover, or a relative `/api/restaurants/photo?...` URL (prefix it with the API base URL) that returns the venue photo or a cuisine-matched food photo."
+          },
           "is_active": {
             "type": "boolean"
           },
@@ -525,7 +529,7 @@
           },
           "photoUrl": {
             "type": "string",
-            "nullable": true
+            "description": "Always set. Absolute image URL, or a relative `/api/restaurants/photo?...` URL to prefix with the API base URL."
           },
           "offer": {
             "type": "object",
@@ -2082,15 +2086,33 @@
         "tags": [
           "Restaurants"
         ],
-        "summary": "Restaurant photo (image proxy)",
+        "summary": "Restaurant photo",
         "security": [],
-        "description": "Returns image bytes. You do not build this URL yourself: use `photoUrl` values from search results as-is.",
+        "description": "Always returns an image: the Google venue photo when available, otherwise a 302 redirect to a cuisine-matched food photo. You do not build this URL yourself: use `photo_url` / `photoUrl` values from other endpoints as-is (they are relative, so prefix the API base URL). Follow redirects.",
         "parameters": [
+          {
+            "name": "place",
+            "in": "query",
+            "required": false,
+            "description": "Google place id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "description": "Venue name (with lat/lng or city)",
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "name": "ref",
             "in": "query",
-            "required": true,
-            "description": "Photo reference",
+            "required": false,
+            "description": "Google photo reference",
             "schema": {
               "type": "string"
             }
@@ -2107,6 +2129,15 @@
                 "new"
               ]
             }
+          },
+          {
+            "name": "c",
+            "in": "query",
+            "required": false,
+            "description": "Cuisine hint for the fallback photo",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2121,15 +2152,8 @@
               }
             }
           },
-          "400": {
-            "description": "Invalid input",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+          "302": {
+            "description": "Redirect to a fallback food photo"
           }
         }
       }

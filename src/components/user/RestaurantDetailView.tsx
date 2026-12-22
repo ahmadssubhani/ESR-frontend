@@ -6,6 +6,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Check, ChevronDown, Clock3, Copy, Heart, MapPin, Star, UtensilsCrossed } from 'lucide-react'
 import { toast } from 'sonner'
 import { DEMO_POSTS } from '@/lib/demo-data'
+import { restaurantPhotoUrl } from '@/lib/restaurant-photo'
+import { Avatar } from '@/components/ui/avatar'
 
 interface Offer {
   id: string
@@ -87,7 +89,7 @@ function discoverImage(restaurant: Restaurant, offers: Offer[]) {
     restaurant.cover_url ||
     restaurant.logo_url ||
     offers.find((offer) => offer.image_url)?.image_url ||
-    ''
+    restaurantPhotoUrl(restaurant)
   )
 }
 
@@ -740,7 +742,7 @@ export default function RestaurantDetailView({
               <li key={review.id} className="esr-card space-y-4 rounded-2xl p-5 sm:p-6">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex min-w-0 items-start gap-3">
-                    <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-muted)] text-base font-bold text-[var(--crimson)]">{reviewerName.trim().charAt(0).toUpperCase() || 'E'}</span>
+                    <Avatar name={reviewerName} src={review.profiles?.image_url} />
                     <div className="min-w-0">
                       <p className="text-base font-bold text-[var(--plum)]">{reviewerName}</p>
                       <p className="mt-1 text-sm text-[var(--muted)]">Diner review · <time dateTime={isoDate || undefined}>{formattedDate}</time></p>

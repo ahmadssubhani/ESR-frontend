@@ -5,6 +5,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { ArrowRight, PenLine } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { restaurantPhotoUrl } from '@/lib/restaurant-photo'
 import {
   mapReviewToFeedPost,
   type DbReview,
@@ -18,6 +19,7 @@ interface Props {
   initialPosts: FeedPost[]
   currentUser: FeedUser
   restaurants: FeedRestaurant[]
+  forYou: FeedRestaurant[]
   latestDiscounts: FeedDiscount[]
   demoMode?: boolean
 }
@@ -39,10 +41,33 @@ function getServerRecentRestaurantSnapshot() {
   return '[]'
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function restaurantHref(id: string) {
+  return `/user/offers#restaurant/${encodeURIComponent(id)}`
+}
+
+function RestaurantRow({ restaurant, detail }: { restaurant: FeedRestaurant; detail?: React.ReactNode }) {
+  return (
+    <Link href={restaurantHref(restaurant.id)} className="flex min-h-12 items-center gap-3 rounded-lg text-sm text-[var(--plum)] hover:text-[var(--crimson)]">
+      <span className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-[var(--surface-muted)]">
+        {restaurant.image && <Image src={restaurant.image} alt="" fill sizes="48px" unoptimized className="object-cover" />}
+      </span>
+      <span className="min-w-0">
+        <span className="block truncate font-bold">{restaurant.name}</span>
+        {detail || (
+          <span className="block truncate text-sm text-[var(--muted)]">{restaurant.area || restaurant.city || 'Pakistan'}</span>
+        )}
+      </span>
+    </Link>
+  )
+}
+
 export default function FoodieFeedClient({
   initialPosts,
   currentUser,
   restaurants,
+  forYou,
   latestDiscounts,
   demoMode = false,
 }: Props) {
@@ -54,9 +79,12 @@ export default function FoodieFeedClient({
     getServerRecentRestaurantSnapshot
   )
 
-  useEffect(() => {
+  // Reset to fresh server data after a refresh (adjusting state during render, not in an effect).
+  const [serverPosts, setServerPosts] = useState(initialPosts)
+  if (serverPosts !== initialPosts) {
+    setServerPosts(initialPosts)
     setPosts(initialPosts)
-  }, [initialPosts])
+  }
 
   const recentRestaurantIds = useMemo(() => {
     try {
@@ -69,6 +97,37 @@ export default function FoodieFeedClient({
       return []
     }
   }, [recentSnapshot])
+
+  const [fetchedRecent, setFetchedRecent] = useState<FeedRestaurant[]>([])
+  const recentUuids = useMemo(
+    () => recentRestaurantIds.map((id) => id.replace(/^catalog-/, '')).filter((id) => UUID.test(id)),
+    [recentRestaurantIds]
+  )
+  useEffect(() => {
+    if (demoMode) return
+    const missing = recentUuids.filter((id) => !restaurants.some((restaurant) => restaurant.id === id))
+    if (missing.length === 0) return
+    let cancelled = false
+    void createClient()
+      .from('restaurants')
+      .select('id, name, city, area, cover_url, google_place_id, category_names')
+      .in('id', missing)
+      .then(({ data }) => {
+        if (cancelled || !data) return
+        setFetchedRecent(
+          data.map((row) => ({
+            id: row.id,
+            name: row.name,
+            city: row.city,
+            area: row.area,
+            image: restaurantPhotoUrl({ ...row, category: row.category_names?.[0] }),
+          }))
+        )
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [recentUuids, restaurants, demoMode])
 
   useEffect(() => {
     if (demoMode) return
@@ -130,14 +189,13 @@ export default function FoodieFeedClient({
     }
   }, [currentUser.id, demoMode])
 
-  const recentlyViewed = recentRestaurantIds
-    .map((id) => restaurants.find((restaurant) => restaurant.id === id))
+  const knownRestaurants = [...restaurants, ...fetchedRecent]
+  const recentlyViewed = recentUuids
+    .map((id) => knownRestaurants.find((restaurant) => restaurant.id === id))
     .filter((restaurant): restaurant is FeedRestaurant => Boolean(restaurant))
-    .slice(0, 3)
-  const recentlyViewedSet = new Set(recentlyViewed.map((restaurant) => restaurant.id))
-  const suggestedRestaurants = restaurants
-    .filter((restaurant) => !recentlyViewedSet.has(restaurant.id))
-    .slice(0, Math.max(0, 3 - recentlyViewed.length))
+    .slice(0, 4)
+  const recentSet = new Set(recentlyViewed.map((restaurant) => restaurant.id))
+  const forYouList = forYou.filter((restaurant) => !recentSet.has(restaurant.id)).slice(0, 3)
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
@@ -150,43 +208,17 @@ export default function FoodieFeedClient({
         <aside aria-label="Recently viewed restaurants" className="order-2 space-y-4 lg:order-1">
           <section className="esr-card p-5">
             <h2 className="esr-serif text-xl font-bold">Recently viewed</h2>
-            {recentlyViewed.length === 0 && suggestedRestaurants.length === 0 ? (
+            {recentlyViewed.length === 0 ? (
               <p className="mt-3 text-sm leading-6 text-[var(--muted)]">
-                Restaurants you open will appear here.
+                Restaurants you open will appear here, so you can find them again quickly.
               </p>
             ) : (
               <ul className="mt-4 space-y-3">
                 {recentlyViewed.map((restaurant) => (
                   <li key={restaurant.id}>
-                    <Link href={`/user/offers#restaurant/${encodeURIComponent(restaurant.id)}`} className="flex min-h-12 items-center gap-3 rounded-lg text-sm font-bold text-[var(--plum)] hover:text-[var(--crimson)]">
-                      <span className="relative h-11 w-11 shrink-0 overflow-hidden rounded-xl bg-[var(--surface-muted)]">
-                        {restaurant.image && <Image src={restaurant.image} alt="" fill sizes="44px" className="object-cover" />}
-                      </span>
-                      <span className="min-w-0">
-                        <span className="block truncate">{restaurant.name}</span>
-                        <span className="block truncate text-sm font-medium text-[var(--muted)]">{restaurant.area || restaurant.city || 'Pakistan'}</span>
-                      </span>
-                    </Link>
+                    <RestaurantRow restaurant={restaurant} />
                   </li>
                 ))}
-                {suggestedRestaurants.length > 0 && (
-                  <>
-                    <li className="pt-1 text-sm font-medium text-[var(--muted)]">Suggested for you</li>
-                    {suggestedRestaurants.map((restaurant) => (
-                      <li key={restaurant.id}>
-                        <Link href={`/user/offers#restaurant/${encodeURIComponent(restaurant.id)}`} className="flex min-h-12 items-center gap-3 rounded-lg text-sm font-bold text-[var(--plum)] hover:text-[var(--crimson)]">
-                          <span className="relative h-11 w-11 shrink-0 overflow-hidden rounded-xl bg-[var(--surface-muted)]">
-                            {restaurant.image && <Image src={restaurant.image} alt="" fill sizes="44px" className="object-cover" />}
-                          </span>
-                          <span className="min-w-0">
-                            <span className="block truncate">{restaurant.name}</span>
-                            <span className="block truncate text-sm font-medium text-[var(--muted)]">{restaurant.area || restaurant.city || 'Pakistan'}</span>
-                          </span>
-                        </Link>
-                      </li>
-                    ))}
-                  </>
-                )}
               </ul>
             )}
             <Link href="/user/offers" className="mt-4 inline-flex min-h-11 items-center gap-1 text-sm font-bold text-[var(--crimson)] hover:underline">
@@ -240,21 +272,13 @@ export default function FoodieFeedClient({
         <aside aria-label="Restaurant recommendations and discounts" className="order-3 space-y-4">
           <section className="esr-card p-5">
             <h2 className="esr-serif text-xl font-bold">For you</h2>
-            {restaurants.length === 0 ? (
+            {forYouList.length === 0 ? (
               <p className="mt-3 text-sm text-[var(--muted)]">Restaurants will appear here soon.</p>
             ) : (
               <ul className="mt-4 space-y-3">
-                {restaurants.slice(0, 3).map((restaurant) => (
+                {forYouList.map((restaurant) => (
                   <li key={restaurant.id}>
-                    <Link href={`/user/offers#restaurant/${encodeURIComponent(restaurant.id)}`} className="flex min-h-12 items-center gap-3 rounded-lg text-sm text-[var(--plum)] hover:text-[var(--crimson)]">
-                      <span className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-[var(--surface-muted)]">
-                        {restaurant.image && <Image src={restaurant.image} alt="" fill sizes="48px" className="object-cover" />}
-                      </span>
-                      <span className="min-w-0">
-                        <span className="block truncate font-bold">{restaurant.name}</span>
-                        <span className="block truncate text-sm text-[var(--muted)]">{restaurant.area || restaurant.city || 'Pakistan'}</span>
-                      </span>
-                    </Link>
+                    <RestaurantRow restaurant={restaurant} />
                   </li>
                 ))}
               </ul>
@@ -272,15 +296,14 @@ export default function FoodieFeedClient({
               <ul className="mt-4 space-y-3">
                 {latestDiscounts.map((discount) => (
                   <li key={discount.id}>
-                    <Link href="/user/offers" className="flex min-h-12 items-center gap-3 rounded-lg text-sm text-[var(--plum)] hover:text-[var(--crimson)]">
-                      <span className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-[var(--surface-muted)]">
-                        {discount.image && <Image src={discount.image} alt="" fill sizes="48px" className="object-cover" />}
-                      </span>
-                      <span className="min-w-0">
-                        <span className="block truncate font-bold">{discount.restaurantName}</span>
-                        <span className="block text-sm font-semibold text-[var(--crimson)]">{discount.discountPercent}% off</span>
-                      </span>
-                    </Link>
+                    <RestaurantRow
+                      restaurant={{ id: discount.restaurantId, name: discount.restaurantName, city: discount.city, image: discount.image }}
+                      detail={
+                        <span className="block truncate text-sm font-semibold text-[var(--crimson)]">
+                          {discount.discountPercent}% off · {discount.name}
+                        </span>
+                      }
+                    />
                   </li>
                 ))}
               </ul>

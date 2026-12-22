@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 import { Star, MapPin } from 'lucide-react'
 import { DEMO_RESTAURANTS } from '@/lib/demo-data'
+import { restaurantPhotoUrl } from '@/lib/restaurant-photo'
 
 export const dynamic = 'force-dynamic'
 
@@ -44,57 +45,80 @@ export default async function PopularPage() {
   const supabase = await createClient()
   const { data: restaurants, error } = await supabase
     .from('restaurants')
-    .select(`*, categories(name), reviews(rating_overall)`)
+    .select('id, name, city, area, cover_url, logo_url, google_place_id, category_names, lat, lng, categories(name), reviews(rating_overall, is_active)')
     .eq('is_active', true)
   if (error) throw error
 
-  const sorted: Array<Record<string, any>> = ((restaurants || []) as Array<Record<string, any>>)
-    .map(r => {
-      const ratings = (r.reviews || [])
-        .map((rv: { rating_overall: number | null }) => rv.rating_overall)
-        .filter((n: number | null): n is number => n != null)
-      const avg = ratings.length ? (ratings.reduce((a: number, b: number) => a + b, 0) / ratings.length).toFixed(1) : null
-      return { ...r, avg_rating: avg, reviews_count: ratings.length }
+  type Row = {
+    id: string
+    name: string
+    city: string | null
+    area: string | null
+    cover_url: string | null
+    logo_url: string | null
+    google_place_id: string | null
+    category_names: string[] | null
+    lat: number | null
+    lng: number | null
+    categories: { name: string | null } | { name: string | null }[] | null
+    reviews: { rating_overall: number | null; is_active: boolean | null }[] | null
+  }
+  const ranked = ((restaurants || []) as unknown as Row[])
+    .map((restaurant) => {
+      const ratings = (restaurant.reviews || [])
+        .filter((review) => review.is_active !== false)
+        .map((review) => review.rating_overall)
+        .filter((rating): rating is number => typeof rating === 'number' && rating > 0)
+      const average = ratings.length ? ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length : 0
+      const category = Array.isArray(restaurant.categories) ? restaurant.categories[0]?.name : restaurant.categories?.name
+      return { ...restaurant, average, count: ratings.length, cuisine: category || restaurant.category_names?.[0] || null }
     })
-    .filter(r => r.reviews_count > 0)
-    .sort((a, b) => parseFloat(b.avg_rating || '0') - parseFloat(a.avg_rating || '0'))
+    .filter((restaurant) => restaurant.count > 0)
+    .sort((a, b) => b.average - a.average || b.count - a.count)
+    .slice(0, 30)
 
   return (
-    <div>
-      <h1 className="text-xl font-black text-gray-900 mb-6">⭐ Top Rated Restaurants</h1>
-      {sorted.length === 0 ? (
-        <div className="text-center py-20 text-gray-400">
-          <div className="text-4xl mb-3">🌟</div>
-          <p>No rated restaurants yet.</p>
+    <section>
+      <p className="esr-eyebrow">Loved by local foodies</p>
+      <h1 className="mb-6 mt-2 text-3xl font-bold text-[var(--plum)]">Top rated restaurants</h1>
+      {ranked.length === 0 ? (
+        <div className="esr-card p-8 text-center">
+          <p className="font-bold text-[var(--plum)]">No rated restaurants yet</p>
+          <p className="mt-1 text-sm text-[var(--muted)]">Restaurants appear here once diners review them.</p>
+          <Link href="/user/offers" className="esr-primary-button mt-4 inline-flex px-5 py-2.5">Discover restaurants</Link>
         </div>
       ) : (
-        <div className="space-y-3">
-          {sorted.map((r, idx) => (
-            <Link key={r.id} href={`/user/offers?restaurant=${r.id}`}
-              className="flex items-center gap-4 bg-white rounded-2xl border border-gray-100 shadow-sm p-4 hover:shadow-md transition-shadow">
-              <div className="text-2xl font-black text-gray-200 w-8">#{idx + 1}</div>
-              <div className="w-12 h-12 rounded-xl bg-gray-100 overflow-hidden flex-shrink-0">
-                {r.logo_url ? (
-                  <img src={r.logo_url} alt={r.name} className="w-full h-full object-cover" />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center text-xl">🍽️</div>
-                )}
-              </div>
-              <div className="flex-1 min-w-0">
-                <h3 className="font-bold text-gray-900 truncate">{r.name}</h3>
-                <p className="text-xs text-gray-400 flex items-center gap-1 mt-0.5">
-                  <MapPin size={11} /> {r.city} · {(r.categories as { name: string })?.name}
-                </p>
-              </div>
-              <div className="flex items-center gap-1 bg-red-50 px-2 py-1 rounded-lg flex-shrink-0">
-                <Star size={13} className="text-red-600 fill-current" />
-                <span className="text-sm font-black text-red-600">{r.avg_rating}</span>
-                <span className="text-xs text-gray-400">({r.reviews_count})</span>
-              </div>
-            </Link>
+        <ol className="space-y-3">
+          {ranked.map((restaurant, index) => (
+            <li key={restaurant.id}>
+              <Link
+                href={`/user/offers#restaurant/${encodeURIComponent(restaurant.id)}`}
+                className="flex min-h-20 items-center gap-4 rounded-2xl border border-[var(--border)] bg-white p-4 shadow-sm transition-shadow hover:shadow-md"
+              >
+                <span className="w-8 shrink-0 text-2xl font-bold text-[var(--muted)]">#{index + 1}</span>
+                <span className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-[var(--surface-muted)]">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- photo service URL */}
+                  <img src={restaurantPhotoUrl({ ...restaurant, category: restaurant.cuisine })} alt="" loading="lazy" className="h-full w-full object-cover" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-bold text-[var(--plum)]">{restaurant.name}</span>
+                  <span className="flex items-center gap-1 truncate text-sm text-[var(--muted)]">
+                    <MapPin aria-hidden="true" size={14} />
+                    {[restaurant.area, restaurant.city, restaurant.cuisine].filter(Boolean).join(' · ') || 'Pakistan'}
+                  </span>
+                </span>
+                <span
+                  className="flex shrink-0 items-center gap-1 rounded-lg bg-[var(--surface-muted)] px-2 py-1 font-bold text-[var(--crimson)]"
+                  aria-label={`Rated ${restaurant.average.toFixed(1)} out of 5 from ${restaurant.count} ${restaurant.count === 1 ? 'review' : 'reviews'}`}
+                >
+                  <Star aria-hidden="true" size={15} fill="currentColor" /> {restaurant.average.toFixed(1)}
+                  <span aria-hidden="true" className="text-sm font-medium text-[var(--muted)]">({restaurant.count})</span>
+                </span>
+              </Link>
+            </li>
           ))}
-        </div>
+        </ol>
       )}
-    </div>
+    </section>
   )
 }

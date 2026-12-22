@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { withEmbeddedRestaurantPhoto } from '@/lib/restaurant-photo'
 import { parsePaging, sanitizeSearchTerm } from '@/lib/api/query'
 
 // Restaurant owners create offers through POST /api/workspace/offers.
@@ -11,7 +12,7 @@ export async function GET(request: NextRequest) {
 
   let query = supabase
     .from('offers')
-    .select(`*, restaurants!inner(id, name, lat, lng, cover_url, logo_url, is_featured, categories(name)), reviews(rating_overall)`)
+    .select(`*, restaurants!inner(id, name, city, lat, lng, cover_url, logo_url, google_place_id, category_names, is_featured, categories(name)), reviews(rating_overall)`)
     .eq('approval_status', true)
     .eq('status', 'active')
     .eq('is_redeemable', true)
@@ -36,5 +37,5 @@ export async function GET(request: NextRequest) {
 
   const { data, error } = await query.range(offset, offset + limit - 1).order('created_at', { ascending: false })
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json(data)
+  return NextResponse.json((data || []).map(withEmbeddedRestaurantPhoto))
 }

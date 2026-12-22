@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Image from 'next/image'
+import { Avatar } from '@/components/ui/avatar'
 import Link from 'next/link'
 import { BadgeCheck, Heart, MapPin, MessageCircle, Send } from 'lucide-react'
 import { toast } from 'sonner'
@@ -61,7 +62,6 @@ export default function FeedPostCard({ post, currentUser, onPostChange, demoMode
   useEffect(() => {
     if (!openComments || demoMode) return
     let cancelled = false
-    setLoadingComments(true)
     fetch(`/api/reviews/${post.id}/comments`)
       .then((res) => res.json())
       .then((data) => {
@@ -148,9 +148,7 @@ export default function FeedPostCard({ post, currentUser, onPostChange, demoMode
     <article className="overflow-hidden rounded-3xl border border-[var(--border)] bg-white shadow-sm">
       <div className="flex items-center justify-between p-4 pb-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-muted)] text-base font-semibold text-[var(--crimson)]">
-            {post.userName.trim().charAt(0).toUpperCase() || 'F'}
-          </div>
+          <Avatar name={post.userName} src={post.userAvatar} />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <p className="truncate text-base font-bold text-[var(--plum)]">{post.userName}</p>
@@ -214,7 +212,10 @@ export default function FeedPostCard({ post, currentUser, onPostChange, demoMode
             </button>
             <button
               type="button"
-              onClick={() => setOpenComments((open) => !open)}
+              onClick={() => {
+                if (!openComments && !demoMode) setLoadingComments(true)
+                setOpenComments(!openComments)
+              }}
               aria-expanded={openComments}
               className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold hover:text-[var(--crimson)]"
             >
@@ -235,9 +236,7 @@ export default function FeedPostCard({ post, currentUser, onPostChange, demoMode
             )}
             {comments.map((comment) => (
               <div key={comment.id} className="flex gap-2">
-                <div className="relative w-7 h-7 rounded-full overflow-hidden bg-red-50 shrink-0">
-                  <Image src={comment.userAvatar} alt={comment.userName} fill className="object-cover" />
-                </div>
+                <Avatar name={comment.userName} src={comment.userAvatar} size="sm" />
                 <div className="bg-gray-50 rounded-2xl px-3 py-2 min-w-0 flex-1">
                   <p className="text-[11px] font-bold text-gray-800">{comment.userName}</p>
                   <p className="text-xs text-gray-700">{comment.body}</p>
@@ -245,9 +244,7 @@ export default function FeedPostCard({ post, currentUser, onPostChange, demoMode
               </div>
             ))}
             <div className="flex items-center gap-2">
-              <div className="relative w-7 h-7 rounded-full overflow-hidden bg-red-50 shrink-0">
-                <Image src={currentUser.avatar} alt="You" fill className="object-cover" />
-              </div>
+              <Avatar name={currentUser.name} src={currentUser.avatar} size="sm" />
               <input
                 type="text"
                 value={draft}
