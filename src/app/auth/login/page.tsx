@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
+import PasswordInput from '@/components/ui/password-input'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { AlertCircle } from 'lucide-react'
 import AuthPageShell from '@/components/auth/AuthPageShell'
@@ -258,7 +259,7 @@ function LoginForm() {
               <label htmlFor="login-password" className="block text-base font-semibold text-[var(--plum)]">Password</label>
               <Link href="/auth/forgot-password" className="esr-auth-link text-sm">Forgot password?</Link>
             </div>
-            <input id="login-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required className="esr-auth-input min-h-12 w-full rounded-xl px-4 text-base" />
+            <PasswordInput id="login-password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required className="esr-auth-input min-h-12 w-full rounded-xl px-4 text-base" />
           </div>
           <button type="submit" disabled={loading || authChecking} className="esr-primary-button flex min-h-12 w-full items-center justify-center gap-2 px-4 py-3 text-base disabled:cursor-not-allowed disabled:opacity-60">
             {loading ? <ButtonLoader label="Signing in…" /> : 'Sign in'}

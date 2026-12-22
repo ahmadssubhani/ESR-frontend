@@ -2,6 +2,7 @@
 
 import { Suspense, useState, type FormEvent } from 'react'
 import Link from 'next/link'
+import PasswordInput from '@/components/ui/password-input'
 import { useSearchParams } from 'next/navigation'
 import { AlertCircle, MailCheck } from 'lucide-react'
 import AuthPageShell from '@/components/auth/AuthPageShell'
@@ -171,7 +172,7 @@ function SignupForm() {
             </div>
             <div>
               <label htmlFor="signup-password" className="mb-2 block text-base font-semibold text-[var(--plum)]">Password</label>
-              <input id="signup-password" type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={8} aria-describedby={error ? 'signup-error' : 'signup-password-help'} className="esr-auth-input min-h-12 w-full rounded-xl px-4 text-base" />
+              <PasswordInput id="signup-password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={8} aria-describedby={error ? 'signup-error' : 'signup-password-help'} className="esr-auth-input min-h-12 w-full rounded-xl px-4 text-base" />
               <p id="signup-password-help" className="mt-2 text-sm text-[var(--muted)]">At least 8 characters</p>
             </div>
 

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
+import PasswordInput from '@/components/ui/password-input'
 import { useRouter } from 'next/navigation'
 import { AlertCircle, MailCheck } from 'lucide-react'
 import AuthPageShell from '@/components/auth/AuthPageShell'
@@ -220,9 +221,9 @@ export default function ResetPasswordPage() {
             )}
             <div>
               <label htmlFor="reset-password" className="mb-2 block text-base font-semibold text-[var(--plum)]">New password</label>
-              <input
+              <PasswordInput
                 id="reset-password"
-                type="password"
+               
                 autoComplete="new-password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
@@ -234,9 +235,9 @@ export default function ResetPasswordPage() {
             </div>
             <div>
               <label htmlFor="confirm-reset-password" className="mb-2 block text-base font-semibold text-[var(--plum)]">Confirm new password</label>
-              <input
+              <PasswordInput
                 id="confirm-reset-password"
-                type="password"
+               
                 autoComplete="new-password"
                 value={confirmPassword}
                 onChange={(event) => setConfirmPassword(event.target.value)}

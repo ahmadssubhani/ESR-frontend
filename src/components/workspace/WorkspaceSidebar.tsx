@@ -14,6 +14,7 @@ const navigation = [
     { href: '/restaurant/offers', label: 'My offers' },
     { href: '/restaurant/discounts', label: 'Discounts' },
     { href: '/restaurant/reviews', label: 'Reviews' },
+    { href: '/profile', label: 'Profile' },
 ]
 
 export default function WorkspaceSidebar() {

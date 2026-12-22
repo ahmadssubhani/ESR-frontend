@@ -13,6 +13,7 @@ import { createClient } from '@/lib/supabase/client'
 import { AVATAR_BUCKET } from '@/lib/supabase/avatar-storage'
 import type { ProfileGender, Review, UserCoupon } from '@/types/database'
 import PushNotifications from '@/components/user/PushNotifications'
+import RestaurantProfileSection, { type RestaurantProfile } from '@/components/user/RestaurantProfileSection'
 
 type Related<T> = T | T[] | null
 
@@ -56,9 +57,11 @@ interface ProfileProps {
   reviews: ProfileReview[]
   redemptions: ProfileRedemption[]
   showDiningActivity?: boolean
+  /** Set for restaurant owners: their restaurant's details are shown first. */
+  restaurant?: RestaurantProfile | null
 }
 
-export default function ProfileClient({ profile, reviews, redemptions, showDiningActivity = true }: ProfileProps) {
+export default function ProfileClient({ profile, reviews, redemptions, showDiningActivity = true, restaurant = null }: ProfileProps) {
   const router = useRouter()
   const [fullName, setFullName] = useState(profile?.full_name || '')
   const [phone, setPhone] = useState(profile?.phone || '')
@@ -262,10 +265,10 @@ export default function ProfileClient({ profile, reviews, redemptions, showDinin
         <header className="mb-7 flex items-end justify-between gap-5">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--crimson)]">
-              Your ESR account
+              {restaurant ? 'Your ESR restaurant account' : 'Your ESR account'}
             </p>
             <h1 className="esr-serif mt-2 text-3xl font-semibold text-[var(--plum)] sm:text-[30px]">
-              Welcome, {fullName || 'Foodie'}.
+              Welcome, {restaurant?.name || fullName || 'Foodie'}.
             </h1>
           </div>
           <button
@@ -278,7 +281,10 @@ export default function ProfileClient({ profile, reviews, redemptions, showDinin
           </button>
         </header>
 
-        <section aria-label="Profile details" className="esr-card p-5 sm:p-6">
+        {restaurant && <RestaurantProfileSection restaurant={restaurant} />}
+
+        <section aria-label={restaurant ? 'Owner account details' : 'Profile details'} className="esr-card p-5 sm:p-6">
+          {restaurant && <h2 className="esr-serif mb-4 text-2xl font-semibold text-[var(--plum)]">Owner account</h2>}
           <form onSubmit={handleSaveProfile} className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
             <div>
               <label htmlFor="profile-full-name" className="mb-2 block text-sm font-medium text-[var(--muted)]">
