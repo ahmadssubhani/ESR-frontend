@@ -20,7 +20,6 @@ interface Props {
   restaurants: FeedRestaurant[]
   forYou: FeedRestaurant[]
   latestDiscounts: FeedDiscount[]
-  demoMode?: boolean
 }
 
 function subscribeToRecentRestaurants(onChange: () => void) {
@@ -68,7 +67,6 @@ export default function FoodieFeedClient({
   restaurants,
   forYou,
   latestDiscounts,
-  demoMode = false,
 }: Props) {
   const [posts, setPosts] = useState(initialPosts)
   const [composerOpen, setComposerOpen] = useState(false)
@@ -103,7 +101,6 @@ export default function FoodieFeedClient({
     [recentRestaurantIds]
   )
   useEffect(() => {
-    if (demoMode) return
     const missing = recentUuids.filter((id) => !restaurants.some((restaurant) => restaurant.id === id))
     if (missing.length === 0) return
     let cancelled = false
@@ -126,10 +123,9 @@ export default function FoodieFeedClient({
     return () => {
       cancelled = true
     }
-  }, [recentUuids, restaurants, demoMode])
+  }, [recentUuids, restaurants])
 
   useEffect(() => {
-    if (demoMode) return
     const supabase = createClient()
     const channel = supabase
       .channel('foodie-feed-live')
@@ -186,7 +182,7 @@ export default function FoodieFeedClient({
     return () => {
       void supabase.removeChannel(channel)
     }
-  }, [currentUser.id, demoMode])
+  }, [currentUser.id])
 
   const knownRestaurants = [...restaurants, ...fetchedRecent]
   const recentlyViewed = recentUuids
@@ -259,7 +255,6 @@ export default function FoodieFeedClient({
                 key={post.id}
                 post={post}
                 currentUser={currentUser}
-                demoMode={demoMode}
                 onPostChange={(next) =>
                   setPosts((prev) => prev.map((item) => (item.id === next.id ? next : item)))
                 }
@@ -318,7 +313,6 @@ export default function FoodieFeedClient({
         <ReviewComposer
           restaurants={restaurants}
           currentUser={currentUser}
-          demoMode={demoMode}
           onClose={() => setComposerOpen(false)}
           onPosted={(post) => {
             const withMe = {

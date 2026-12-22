@@ -1,6 +1,5 @@
 import type { Metadata } from 'next'
 import FoodieFeedClient from '@/components/user/FoodieFeedClient'
-import { DEMO_DISCOUNTS, DEMO_POSTS, DEMO_RESTAURANTS, DEMO_USER } from '@/lib/demo-data'
 import { createClient } from '@/lib/supabase/server'
 import { requireUser } from '@/lib/auth/require-user'
 import {
@@ -43,21 +42,6 @@ export const metadata: Metadata = {
 }
 
 export default async function FoodieFeedPage() {
-  const demoMode = process.env.NEXT_PUBLIC_DEMO_MODE === 'true'
-  if (demoMode) {
-    return (
-      <FoodieFeedClient
-        initialStories={[]}
-        initialPosts={DEMO_POSTS}
-        currentUser={DEMO_USER}
-        restaurants={DEMO_RESTAURANTS}
-        forYou={DEMO_RESTAURANTS}
-        latestDiscounts={DEMO_DISCOUNTS}
-        demoMode
-      />
-    )
-  }
-
   const supabase = await createClient()
   const user = await requireUser(supabase, '/auth/login?role=customer&next=%2Fuser%2Ffoodies-feed')
 
@@ -159,7 +143,6 @@ export default async function FoodieFeedPage() {
       restaurants={restaurants}
       forYou={forYou}
       latestDiscounts={latestDiscounts}
-      demoMode={demoMode}
     />
   )
 }

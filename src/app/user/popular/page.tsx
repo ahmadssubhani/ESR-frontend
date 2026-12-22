@@ -1,51 +1,17 @@
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 import { Star, MapPin } from 'lucide-react'
-import { DEMO_RESTAURANTS } from '@/lib/demo-data'
+import { NOT_UNDER_REVIEW } from '@/lib/restaurant-visibility'
 
 export const dynamic = 'force-dynamic'
 
 export default async function PopularPage() {
-  if (process.env.NEXT_PUBLIC_DEMO_MODE === 'true') {
-    return (
-      <section>
-        <p className="esr-eyebrow">Loved by local foodies</p>
-        <h1 className="mb-6 mt-2 text-3xl font-bold text-[var(--plum)]">Top rated restaurants</h1>
-        <div className="space-y-3">
-          {DEMO_RESTAURANTS.slice(0, 4).map((restaurant, index) => (
-            <Link
-              key={restaurant.id}
-              href={`/user/offers?city=${encodeURIComponent(restaurant.city || '')}`}
-              className="flex min-h-20 items-center gap-4 rounded-2xl border border-[var(--border)] bg-white p-4 shadow-sm transition-shadow hover:shadow-md"
-            >
-              <span className="w-8 shrink-0 text-2xl font-bold text-[var(--muted)]">#{index + 1}</span>
-              <span className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-[var(--surface-muted)]">
-                {restaurant.image && (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={restaurant.image} alt="" className="h-full w-full object-cover" />
-                )}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-bold text-[var(--plum)]">{restaurant.name}</span>
-                <span className="flex items-center gap-1 text-sm text-[var(--muted)]">
-                  <MapPin aria-hidden="true" size={14} /> {restaurant.city}
-                </span>
-              </span>
-              <span className="flex items-center gap-1 rounded-lg bg-[var(--surface-muted)] px-2 py-1 font-bold text-[var(--crimson)]">
-                <Star aria-hidden="true" size={15} fill="currentColor" /> {(4.9 - index * 0.1).toFixed(1)}
-              </span>
-            </Link>
-          ))}
-        </div>
-      </section>
-    )
-  }
-
   const supabase = await createClient()
   const { data: restaurants, error } = await supabase
     .from('restaurants')
     .select('id, name, city, area, cover_url, logo_url, category_names, categories(name), reviews(rating_overall, is_active)')
     .eq('is_active', true)
+    .or(NOT_UNDER_REVIEW)
   if (error) throw error
 
   type Row = {

@@ -13,7 +13,6 @@ interface Props {
   post: FeedPost
   currentUser: FeedUser
   onPostChange: (next: FeedPost) => void
-  demoMode?: boolean
 }
 
 function formatDate(iso?: string) {
@@ -40,27 +39,16 @@ function mapComment(row: Record<string, unknown>): FeedComment {
   }
 }
 
-export default function FeedPostCard({ post, currentUser, onPostChange, demoMode = false }: Props) {
+export default function FeedPostCard({ post, currentUser, onPostChange }: Props) {
   const [openComments, setOpenComments] = useState(false)
-  const [comments, setComments] = useState<FeedComment[]>(() => {
-    if (!demoMode || !post.commentCount) return []
-    return [{
-      id: `demo-sample-comment-${post.id}`,
-      reviewId: post.id,
-      userId: 'demo-commenter',
-      userName: 'Sara Ali',
-      userAvatar: DEFAULT_AVATAR,
-      body: 'This looks delicious! Adding it to my weekend list.',
-      createdAt: new Date().toISOString(),
-    }]
-  })
+  const [comments, setComments] = useState<FeedComment[]>([])
   const [draft, setDraft] = useState('')
   const [loadingComments, setLoadingComments] = useState(false)
   const [sending, setSending] = useState(false)
   const [liking, setLiking] = useState(false)
 
   useEffect(() => {
-    if (!openComments || demoMode) return
+    if (!openComments) return
     let cancelled = false
     fetch(`/api/reviews/${post.id}/comments`)
       .then((res) => res.json())
@@ -74,7 +62,7 @@ export default function FeedPostCard({ post, currentUser, onPostChange, demoMode
     return () => {
       cancelled = true
     }
-  }, [openComments, post.id, demoMode])
+  }, [openComments, post.id])
 
   async function toggleLike() {
     if (liking) return
@@ -85,9 +73,6 @@ export default function FeedPostCard({ post, currentUser, onPostChange, demoMode
       likes: Math.max(0, post.likes + (nextLiked ? 1 : -1)),
     }
     onPostChange(optimistic)
-    if (demoMode) {
-      return
-    }
     setLiking(true)
     try {
       const res = await fetch(`/api/reviews/${post.id}/like`, { method: 'POST' })
@@ -108,22 +93,6 @@ export default function FeedPostCard({ post, currentUser, onPostChange, demoMode
   async function sendComment() {
     const body = draft.trim()
     if (!body) return
-    if (demoMode) {
-      const comment: FeedComment = {
-        id: `demo-comment-${Date.now()}`,
-        reviewId: post.id,
-        userId: currentUser.id,
-        userName: currentUser.name,
-        userAvatar: currentUser.avatar,
-        body,
-        createdAt: new Date().toISOString(),
-      }
-      setComments((prev) => [...prev, comment])
-      setDraft('')
-      onPostChange({ ...post, commentCount: post.commentCount + 1 })
-      toast.success('Comment added')
-      return
-    }
     setSending(true)
     try {
       const res = await fetch(`/api/reviews/${post.id}/comments`, {
@@ -213,7 +182,7 @@ export default function FeedPostCard({ post, currentUser, onPostChange, demoMode
             <button
               type="button"
               onClick={() => {
-                if (!openComments && !demoMode) setLoadingComments(true)
+                if (!openComments) setLoadingComments(true)
                 setOpenComments(!openComments)
               }}
               aria-expanded={openComments}

@@ -1,13 +1,12 @@
 'use client'
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useRef, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { AlertCircle, ArrowRight, Camera, UserRound } from 'lucide-react'
 import { toast } from 'sonner'
 import { ButtonLoader } from '@/components/ui/loader'
-import { endDemoSession, getDemoRole, subscribeToDemoRole } from '@/lib/demo-session'
 import { isProfileGender, PROFILE_GENDER_OPTIONS } from '@/lib/profile-gender'
 import { signOutBrowserUser } from '@/lib/auth/browser-session'
 import { createClient } from '@/lib/supabase/client'
@@ -56,13 +55,11 @@ interface ProfileProps {
   } | null
   reviews: ProfileReview[]
   redemptions: ProfileRedemption[]
-  demoMode?: boolean
   showDiningActivity?: boolean
 }
 
-export default function ProfileClient({ profile, reviews, redemptions, demoMode = false, showDiningActivity = true }: ProfileProps) {
+export default function ProfileClient({ profile, reviews, redemptions, showDiningActivity = true }: ProfileProps) {
   const router = useRouter()
-  const demoRole = useSyncExternalStore(subscribeToDemoRole, getDemoRole, () => null)
   const [fullName, setFullName] = useState(profile?.full_name || '')
   const [phone, setPhone] = useState(profile?.phone || '')
   const [gender, setGender] = useState<ProfileGender | ''>(profile?.gender || '')
@@ -74,34 +71,14 @@ export default function ProfileClient({ profile, reviews, redemptions, demoMode 
   const [saveSuccess, setSaveSuccess] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const avatarInputRef = useRef<HTMLInputElement>(null)
-  const isSignOutNavigation = useRef(false)
-
-  useEffect(() => {
-    if (demoMode && !demoRole && !isSignOutNavigation.current) {
-      router.replace('/auth/login?next=%2Fuser%2Fprofile')
-    }
-  }, [demoMode, demoRole, router])
 
   async function handleSignOut() {
-    isSignOutNavigation.current = true
     setIsSigningOut(true)
     try {
-      if (demoMode) {
-        endDemoSession()
-      } else {
-        await signOutBrowserUser()
-      }
-
-      if (demoMode) {
-        localStorage.removeItem('user_name')
-        localStorage.removeItem('user_phone')
-        localStorage.removeItem('user_avatar')
-        window.dispatchEvent(new Event('user-avatar-changed'))
-      }
+      await signOutBrowserUser()
       router.replace('/')
       router.refresh()
     } catch (error) {
-      isSignOutNavigation.current = false
       setIsSigningOut(false)
       const message = error instanceof Error ? error.message : 'Could not sign out. Please try again.'
       toast.error(message)
@@ -140,26 +117,6 @@ export default function ProfileClient({ profile, reviews, redemptions, demoMode 
     let supabase: ReturnType<typeof createClient> | null = null
 
     try {
-      if (demoMode) {
-        if (file.size > 2 * 1024 * 1024) {
-          throw new Error('Demo profile photos must be 2 MB or smaller.')
-        }
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader()
-          reader.onload = () => {
-            if (typeof reader.result === 'string') resolve(reader.result)
-            else reject(new Error('Could not read the selected image.'))
-          }
-          reader.onerror = () => reject(reader.error ?? new Error('Could not read the selected image.'))
-          reader.readAsDataURL(file)
-        })
-        localStorage.setItem('user_avatar', dataUrl)
-        setAvatarUrl(dataUrl)
-        window.dispatchEvent(new Event('user-avatar-changed'))
-        toast.success('Profile photo updated')
-        return
-      }
-
       supabase = createClient()
       const { data: { user }, error: userError } = await supabase.auth.getUser()
       if (userError) throw userError
@@ -233,14 +190,6 @@ export default function ProfileClient({ profile, reviews, redemptions, demoMode 
     setSaveSuccess(false)
 
     try {
-      if (demoMode) {
-        localStorage.setItem('user_name', fullName)
-        localStorage.setItem('user_phone', phone)
-        setSaveSuccess(true)
-        toast.success('Profile updated')
-        return
-      }
-
       const response = await fetch('/api/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -271,15 +220,7 @@ export default function ProfileClient({ profile, reviews, redemptions, demoMode 
     }
   }
 
-  if (demoMode && !demoRole) {
-    return (
-      <p role="status" className="py-12 text-center text-base font-medium text-[var(--plum)]">
-        {isSigningOut ? 'Signing out…' : 'Redirecting to sign in…'}
-      </p>
-    )
-  }
-
-  const roleLabel = demoMode || profile?.role === 'customer' || profile?.role === 'diner'
+  const roleLabel = profile?.role === 'customer' || profile?.role === 'diner'
     ? 'Customer'
     : profile?.role === 'restaurant' || profile?.role === 'owner'
       ? 'Restaurant owner'
@@ -433,7 +374,7 @@ export default function ProfileClient({ profile, reviews, redemptions, demoMode 
           </form>
         </section>
 
-        {!demoMode && <PushNotifications mode="settings" />}
+        <PushNotifications mode="settings" />
 
         {showDiningActivity && <section aria-labelledby="dining-activity-heading" className="esr-card mt-4 p-6 sm:px-6 sm:py-10">
           <h2 id="dining-activity-heading" className="esr-serif text-2xl font-semibold text-[var(--plum)]">

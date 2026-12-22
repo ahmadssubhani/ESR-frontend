@@ -138,7 +138,6 @@ interface Props {
   featured?: OfferWithRestaurant[]
   bumper?: OfferWithRestaurant[]
   initialOffers?: OfferWithRestaurant[]
-  demoMode?: boolean
 }
 
 const discountPct = (o: Offer) =>
@@ -221,7 +220,7 @@ function searchResultToOffer(
   }
 }
 
-export default function OffersClient({ featured = [], bumper = [], initialOffers = [], demoMode = false }: Props) {
+export default function OffersClient({ featured = [], bumper = [], initialOffers = [] }: Props) {
   const searchParams = useSearchParams()
   const router = useRouter()
   const tabParam = searchParams.get('tab')
@@ -454,20 +453,6 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
         }
       }
 
-      if (demoMode) {
-        if (!active) return
-        setSavedOfferIds(new Set(readSavedOfferIds()))
-        try {
-          const claimed: unknown = JSON.parse(localStorage.getItem('esr_demo_claimed_offers') || '[]')
-          if (Array.isArray(claimed)) {
-            setClaimedOfferIds(new Set(claimed.filter((id): id is string => typeof id === 'string')))
-          }
-        } catch (error) {
-          console.error('Could not read saved demo activity:', error)
-        }
-        return
-      }
-
       const localIds = readSavedOfferIds()
       if (active && localIds.length > 0) {
         setSavedOfferIds(new Set(localIds))
@@ -500,7 +485,7 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
     return () => {
       active = false
     }
-  }, [demoMode])
+  }, [])
 
   const buildSearchParams = useCallback(
     (pageToken?: string) => {
@@ -851,11 +836,7 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
         claimedOfferIds={claimedOfferIds}
         reviewedRestaurantIds={reviewedRestaurantIds}
         onClaimed={(offerId) => {
-          setClaimedOfferIds((current) => {
-            const next = new Set(current).add(offerId)
-            if (demoMode) localStorage.setItem('esr_demo_claimed_offers', JSON.stringify(Array.from(next)))
-            return next
-          })
+          setClaimedOfferIds((current) => new Set(current).add(offerId))
         }}
         onReviewed={(restaurantId) =>
           setReviewedRestaurantIds((current) => new Set(current).add(restaurantId))

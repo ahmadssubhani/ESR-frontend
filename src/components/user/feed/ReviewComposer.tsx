@@ -12,10 +12,9 @@ interface Props {
   currentUser: FeedUser
   onClose: () => void
   onPosted: (post: FeedPost) => void
-  demoMode?: boolean
 }
 
-export default function ReviewComposer({ restaurants, currentUser, onClose, onPosted, demoMode = false }: Props) {
+export default function ReviewComposer({ restaurants, currentUser, onClose, onPosted }: Props) {
   const [restaurantId, setRestaurantId] = useState(restaurants[0]?.id || '')
   const [offers, setOffers] = useState<{ id: string; name: string }[]>([])
   const [offerId, setOfferId] = useState('')
@@ -26,7 +25,7 @@ export default function ReviewComposer({ restaurants, currentUser, onClose, onPo
   const [loading, setLoading] = useState(false)
 
   useEffect(() => {
-    if (demoMode || !restaurantId) return
+    if (!restaurantId) return
     const controller = new AbortController()
     fetch(`/api/offers/by-restaurant/${restaurantId}`, { signal: controller.signal })
       .then((res) => res.json())
@@ -39,7 +38,7 @@ export default function ReviewComposer({ restaurants, currentUser, onClose, onPo
       })
       .catch(() => { if (!controller.signal.aborted) setOffers([]) })
     return () => controller.abort()
-  }, [restaurantId, demoMode])
+  }, [restaurantId])
 
   async function submit() {
     if (!restaurantId) {
@@ -52,27 +51,6 @@ export default function ReviewComposer({ restaurants, currentUser, onClose, onPo
     }
     setLoading(true)
     try {
-      if (demoMode) {
-        const restaurant = restaurants.find((item) => item.id === restaurantId)
-        const post: FeedPost = {
-          id: `demo-review-${Date.now()}`,
-          userId: currentUser.id,
-          userName: currentUser.name,
-          userAvatar: currentUser.avatar,
-          restaurantId,
-          restaurantName: restaurant?.name || 'Local Restaurant',
-          rating,
-          text: comment.trim(),
-          image: file ? URL.createObjectURL(file) : restaurant?.image || undefined,
-          createdAt: new Date().toISOString(),
-          likes: 0,
-          likedByMe: false,
-          commentCount: 0,
-        }
-        onPosted(post)
-        toast.success('Review added to the feed')
-        return
-      }
 
       let images: string[] = []
       if (file) {
