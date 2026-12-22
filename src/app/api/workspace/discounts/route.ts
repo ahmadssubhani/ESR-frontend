@@ -14,12 +14,12 @@ export async function GET(request: NextRequest) {
   }
   const status = rawStatus as 'issued' | 'verified' | null
 
-  const { data: offers, error: offersError } = await auth.supabase.from('offers').select('id').eq('restaurant_id', auth.restaurantId)
+  const { data: offers, error: offersError } = await auth.db.from('offers').select('id').eq('restaurant_id', auth.restaurantId)
   if (offersError) return NextResponse.json({ error: offersError.message }, { status: 500 })
   const offerIds = (offers || []).map((offer) => offer.id)
   if (!offerIds.length) return NextResponse.json([])
 
-  let query = auth.supabase
+  let query = auth.db
     .from('user_coupons')
     .select('id, voucher_code, status, bill_amount, saving_amount, used_at, verified_at, profiles!user_coupons_user_id_fkey(full_name), offers(id, name)')
     .in('offer_id', offerIds)

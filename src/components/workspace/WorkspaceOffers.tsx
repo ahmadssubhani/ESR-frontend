@@ -10,7 +10,6 @@ export type OfferRecord = {
   id: string
   name: string
   restaurant_id: string
-  restaurant_name: string
   discount_percent: number | null
   minimum_bill: number | null
   maximum_saving: number | null
@@ -18,15 +17,23 @@ export type OfferRecord = {
   valid_till: string
   description: string | null
   status: string
-  approval_status: boolean
+  approval_state: 'pending' | 'approved' | 'rejected'
+  approval_note: string | null
   expired: boolean
+  claims: number
 }
 
-type RestaurantOption = { id: string; name: string }
+/** What the owner sees in the Status column. */
+export function offerStatusLabel(offer: Pick<OfferRecord, 'status' | 'expired' | 'approval_state'>) {
+  if (offer.approval_state === 'rejected') return 'Rejected by ESR'
+  if (offer.approval_state === 'pending') return 'Awaiting ESR approval'
+  if (offer.status === 'paused') return 'Paused'
+  if (offer.expired) return 'Expired'
+  return 'Live'
+}
 
 const initialForm = {
   name: '',
-  restaurant_id: '',
   discount_percent: '',
   minimum_bill: '',
   maximum_saving: '',
@@ -60,15 +67,11 @@ function toPkDatetimeLocal(value: string) {
   return `${get('year')}-${get('month')}-${get('day')}T${hour}:${get('minute')}`
 }
 
-export default function WorkspaceOffers({
-  offers: initialOffers,
-  restaurants,
-  restaurantId,
-}: {
-  offers: OfferRecord[]
-  restaurants: RestaurantOption[]
-  restaurantId?: string
-}) {
+function withPkOffset(value: string) {
+  return value ? `${value}:00+05:00` : ''
+}
+
+export default function WorkspaceOffers({ offers: initialOffers }: { offers: OfferRecord[] }) {
   const router = useRouter()
   const offers = initialOffers
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -81,17 +84,10 @@ export default function WorkspaceOffers({
   const rows: WorkspaceRow[] = offers.map((offer) => ({
     id: offer.id,
     name: offer.name,
-    restaurant: offer.restaurant_name,
     discount: `${offer.discount_percent ?? 0}%`,
     validity: `${formatDate(offer.valid_from)} → ${formatDate(offer.valid_till)}`,
-    status:
-      offer.status === 'paused'
-        ? 'Paused'
-        : offer.expired
-          ? 'Expired'
-          : offer.approval_status
-            ? 'Live'
-            : 'Awaiting verification',
+    claims: offer.claims,
+    status: offerStatusLabel(offer),
     _actions: [
       { label: 'Edit', ariaLabel: `Edit ${offer.name}`, actionId: 'edit' },
       {
@@ -101,13 +97,25 @@ export default function WorkspaceOffers({
         method: 'PATCH' as const,
         body: { status: offer.status === 'paused' ? 'active' : 'paused' },
       },
+      ...(offer.claims === 0
+        ? [{
+            label: 'Delete',
+            ariaLabel: `Delete ${offer.name}`,
+            endpoint: `/api/workspace/offers/${offer.id}`,
+            method: 'DELETE' as const,
+            destructive: true,
+            confirm: `Delete "${offer.name}"? This cannot be undone.`,
+          }]
+        : []),
     ],
   }))
+  const rejected = offers.filter((offer) => offer.approval_state === 'rejected')
+  const pendingCount = offers.filter((offer) => offer.approval_state === 'pending').length
 
   function openCreate() {
     setEditing(null)
     setError('')
-    setForm({ ...initialForm, restaurant_id: restaurantId || restaurants[0]?.id || '' })
+    setForm(initialForm)
     setDialogOpen(true)
   }
 
@@ -118,7 +126,6 @@ export default function WorkspaceOffers({
     setError('')
     setForm({
       name: offer.name,
-      restaurant_id: offer.restaurant_id,
       discount_percent: String(offer.discount_percent ?? ''),
       minimum_bill: String(offer.minimum_bill ?? ''),
       maximum_saving: String(offer.maximum_saving ?? ''),
@@ -139,15 +146,16 @@ export default function WorkspaceOffers({
       const response = await fetch(editing ? `/api/workspace/offers/${editing.id}` : '/api/workspace/offers', {
         method: editing ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...form, restaurant_id: restaurantId || form.restaurant_id }),
+        // The inputs show Pakistan time; send it with its offset so the server stores the right instant.
+        body: JSON.stringify({ ...form, valid_from: withPkOffset(form.valid_from), valid_till: withPkOffset(form.valid_till) }),
       })
-      const result = await response.json()
+      const result = await response.json().catch(() => ({}))
       if (!response.ok) {
         setError(result.error || 'Could not save this offer.')
         return
       }
       setDialogOpen(false)
-      setStatusMessage(editing ? 'Offer updated.' : 'Offer created.')
+      setStatusMessage(result.message || (editing ? 'Offer updated.' : 'Offer created.'))
       router.refresh()
     } catch {
       setError('Could not save this offer. Check your connection and try again.')
@@ -160,9 +168,28 @@ export default function WorkspaceOffers({
     <>
       <WorkspaceHeading
         eyebrow="DISCOUNTS THAT BRING PEOPLE TO THE TABLE"
-        title={restaurantId ? 'My offers' : 'Manage offers'}
+        title="My offers"
+        description="New offers, and changes to an offer's name, terms, discount, bill limits or dates, go live after ESR approves them."
         action={{ label: '+ Create offer', onClick: openCreate }}
       />
+      {pendingCount > 0 && (
+        <p role="note" className="mb-4 rounded-xl bg-[var(--surface-soft)] px-4 py-3 text-sm font-semibold text-[var(--plum)]">
+          {pendingCount === 1 ? '1 offer is' : `${pendingCount} offers are`} waiting for ESR approval. Diners will see {pendingCount === 1 ? 'it' : 'them'} once approved.
+        </p>
+      )}
+      {rejected.length > 0 && (
+        <div role="note" className="mb-4 rounded-xl border border-[var(--border)] bg-[#FBE9E5] px-4 py-3 text-sm text-[var(--plum)]">
+          <p className="font-semibold">ESR did not approve {rejected.length === 1 ? 'this offer' : 'these offers'}. Edit and save to send it for review again.</p>
+          <ul className="mt-2 grid gap-1">
+            {rejected.map((offer) => (
+              <li key={offer.id}>
+                <span className="font-semibold">{offer.name}</span>
+                {offer.approval_note ? `: ${offer.approval_note}` : ': no reason was given.'}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {statusMessage && (
         <p role="status" aria-live="polite" className="mb-4 rounded-xl bg-[#FBE9E5] px-4 py-3 text-sm font-semibold text-[var(--plum)]">
           {statusMessage}
@@ -175,9 +202,9 @@ export default function WorkspaceOffers({
         responsiveActions
         columns={[
           { key: 'name', label: 'Offer', minWidth: 60 },
-          { key: 'restaurant', label: 'Restaurant', minWidth: 60 },
           { key: 'discount', label: 'Discount', nowrap: true, mobileNoWrap: true },
           { key: 'validity', label: 'Validity', minWidth: 70 },
+          { key: 'claims', label: 'Claims', nowrap: true },
           { key: 'status', label: 'Status', nowrap: true },
           { key: '_actions', label: 'Actions', minWidth: 72, actions: true },
         ]}
@@ -204,22 +231,20 @@ export default function WorkspaceOffers({
               </Dialog.Close>
             </div>
             <form onSubmit={submit} className="mt-5 grid gap-4 sm:grid-cols-2">
-              {error && <p role="alert" className="sm:col-span-2 rounded-xl bg-[#FBE9E5] px-4 py-3 text-sm font-semibold text-[var(--plum)]">{error}</p>}
+              {error && <p role="alert" className="sm:col-span-2 rounded-xl bg-[#FBE9E5] px-4 py-3 text-sm font-semibold text-[var(--crimson)]">{error}</p>}
+              <p className="sm:col-span-2 text-sm text-[var(--muted)]">
+                {!editing
+                  ? 'ESR reviews every new offer. It goes live for diners once approved.'
+                  : editing.approval_state === 'approved'
+                    ? 'This offer is approved. Changing its title, terms, discount, minimum bill, maximum saving or dates sends it back to ESR, and it stays hidden until approved again. Changing only the status does not.'
+                    : editing.approval_state === 'rejected'
+                      ? `ESR did not approve this offer${editing.approval_note ? `: ${editing.approval_note}` : '.'} Saving sends it for review again.`
+                      : 'This offer is waiting for ESR approval.'}
+              </p>
               <label className="grid gap-1.5 text-sm font-semibold text-[var(--plum)] sm:col-span-2">
                 Offer title*
-                <input required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} className="h-12 rounded-xl border border-[var(--input-border)] px-3.5 text-base" />
+                <input required maxLength={120} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} className="h-12 rounded-xl border border-[var(--input-border)] px-3.5 text-base" />
               </label>
-              {!restaurantId && (
-                <label className="grid gap-1.5 text-sm font-semibold text-[var(--plum)] sm:col-span-2">
-                  Restaurant*
-                  <span className="relative">
-                    <select required value={form.restaurant_id} onChange={(event) => setForm({ ...form, restaurant_id: event.target.value })} className="h-12 w-full appearance-none rounded-xl border border-[var(--input-border)] bg-white px-3.5 pr-10 text-base">
-                      {restaurants.map((restaurant) => <option key={restaurant.id} value={restaurant.id}>{restaurant.name}</option>)}
-                    </select>
-                    <ChevronDown aria-hidden="true" size={18} className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[var(--plum)]" />
-                  </span>
-                </label>
-              )}
               <label className="grid gap-1.5 text-sm font-semibold text-[var(--plum)]">
                 Discount (%)*
                 <input required type="number" min="0.01" max="100" step="0.01" value={form.discount_percent} onChange={(event) => setForm({ ...form, discount_percent: event.target.value })} className="h-12 rounded-xl border border-[var(--input-border)] px-3.5 text-base" />
@@ -244,7 +269,7 @@ export default function WorkspaceOffers({
                 Status
                 <span className="relative">
                   <select value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })} className="h-12 w-full appearance-none rounded-xl border border-[var(--input-border)] bg-white px-3.5 pr-10 text-base">
-                    <option value="active">Live</option>
+                    <option value="active">Active</option>
                     <option value="paused">Paused</option>
                   </select>
                   <ChevronDown aria-hidden="true" size={18} className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[var(--plum)]" />
@@ -252,7 +277,7 @@ export default function WorkspaceOffers({
               </label>
               <label className="grid gap-1.5 text-sm font-semibold text-[var(--plum)] sm:col-span-2">
                 Terms
-                <textarea rows={3} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} className="rounded-xl border border-[var(--input-border)] p-3.5 text-base" />
+                <textarea rows={3} maxLength={2000} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} className="rounded-xl border border-[var(--input-border)] p-3.5 text-base" />
               </label>
               <div className="flex justify-end gap-3 sm:col-span-2">
                 <Dialog.Close asChild>

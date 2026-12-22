@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { NOT_UNDER_REVIEW } from '@/lib/restaurant-visibility'
 
 export async function GET() {
   const supabase = await createClient()
@@ -10,6 +11,10 @@ export async function GET() {
     .eq('status', 'active')
     .eq('is_redeemable', true)
     .eq('restaurants.is_featured', true)
+    .eq('restaurants.is_active', true)
+    .or(NOT_UNDER_REVIEW, { referencedTable: 'restaurants' })
+    .lte('valid_from', new Date().toISOString())
+    .gte('valid_till', new Date().toISOString())
     .order('created_at', { ascending: false })
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })

@@ -1,5 +1,5 @@
 import WorkspaceReviews, { type WorkspaceReview } from '@/components/workspace/WorkspaceReviews'
-import { WorkspaceHeading } from '@/components/workspace/WorkspaceUI'
+import { WorkspaceError, WorkspaceHeading } from '@/components/workspace/WorkspaceUI'
 import { getRestaurantWorkspaceContext } from '@/lib/workspace-auth'
 
 type ReviewData = {
@@ -16,12 +16,13 @@ type ReviewData = {
 export default async function RestaurantReviewsPage() {
   const ctx = await getRestaurantWorkspaceContext()
 
-  const { data } = await ctx.supabase
+  const { data, error } = await ctx.db
     .from('reviews')
     .select('id, restaurant_id, comment, rating_overall, is_active, profiles!reviews_user_id_fkey(full_name), restaurants(name), review_responses(response)')
     .eq('restaurant_id', ctx.restaurantId)
     .order('created_at', { ascending: false })
     .limit(500)
+  if (error) return <WorkspaceError eyebrow="LISTEN TO YOUR DINERS" title="Reviews & responses" message="Your reviews could not be loaded. Refresh the page to try again." />
   const reviews: WorkspaceReview[] = ((data || []) as unknown as ReviewData[]).map((review) => ({
     id: review.id,
     restaurant_id: review.restaurant_id,

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { parsePaging, sanitizeSearchTerm } from '@/lib/api/query'
+import { NOT_UNDER_REVIEW } from '@/lib/restaurant-visibility'
 
 // Restaurant owners create offers through POST /api/workspace/offers.
 export async function GET(request: NextRequest) {
@@ -17,6 +18,9 @@ export async function GET(request: NextRequest) {
     .eq('is_redeemable', true)
     .eq('is_bumper', false)
     .eq('restaurants.is_active', true)
+    .or(NOT_UNDER_REVIEW, { referencedTable: 'restaurants' })
+    .lte('valid_from', new Date().toISOString())
+    .gte('valid_till', new Date().toISOString())
 
   if (search) {
     // PostgREST cannot OR across an embedded table, so match restaurant names first.
@@ -24,6 +28,7 @@ export async function GET(request: NextRequest) {
       .from('restaurants')
       .select('id')
       .eq('is_active', true)
+      .or(NOT_UNDER_REVIEW)
       .ilike('name', `%${search}%`)
       .limit(200)
     if (restaurantError) return NextResponse.json({ error: restaurantError.message }, { status: 500 })

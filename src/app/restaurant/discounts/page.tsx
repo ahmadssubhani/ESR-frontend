@@ -1,4 +1,5 @@
 import DiscountActivity from '@/components/workspace/DiscountActivity'
+import { WorkspaceError } from '@/components/workspace/WorkspaceUI'
 import { getRestaurantWorkspaceContext } from '@/lib/workspace-auth'
 
 type ClaimRow = {
@@ -16,16 +17,19 @@ type ClaimRow = {
 export default async function RestaurantDiscountsPage() {
   const ctx = await getRestaurantWorkspaceContext()
 
-  const { data: offers } = await ctx.supabase.from('offers').select('id').eq('restaurant_id', ctx.restaurantId)
+  const { data: offers, error: offersError } = await ctx.db.from('offers').select('id').eq('restaurant_id', ctx.restaurantId)
   const offerIds = (offers || []).map((offer) => offer.id)
-  const { data: claims } = offerIds.length
-    ? await ctx.supabase
+  const { data: claims, error: claimsError } = offerIds.length
+    ? await ctx.db
         .from('user_coupons')
         .select('id, voucher_code, status, bill_amount, saving_amount, used_at, profiles!user_coupons_user_id_fkey(full_name), coupons(code), offers(id, restaurants(name))')
         .in('offer_id', offerIds)
         .order('used_at', { ascending: false })
         .limit(1000)
-    : { data: [] }
+    : { data: [], error: null }
+  if (offersError || claimsError) {
+    return <WorkspaceError eyebrow="DISCOUNTS" title="Discounts" message="Your discount activity could not be loaded. Refresh the page to try again." />
+  }
   const records = ((claims || []) as unknown as ClaimRow[]).map((claim) => ({
     id: claim.id,
     diner: claim.profiles?.full_name || 'Diner',

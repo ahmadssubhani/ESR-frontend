@@ -1,12 +1,12 @@
 'use client'
 
-import * as Dialog from '@radix-ui/react-dialog'
 import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { Bell, Heart, Menu, MessageSquare, Tag, UserRound, X } from 'lucide-react'
+import { Heart, Menu, MessageSquare, Tag, UserRound, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import NotificationBell from '@/components/NotificationBell'
 
 interface Props {
   profile: NavProfile | null
@@ -22,8 +22,6 @@ type NavProfile = {
   status?: string
 }
 
-type NotificationItem = { id: string; restaurant: string; message: string; href?: string; read: boolean }
-const initialNotifications: NotificationItem[] = []
 
 export default function UserNav({ profile }: Props) {
   const pathname = usePathname()
@@ -33,8 +31,6 @@ export default function UserNav({ profile }: Props) {
   const navProfile = clientProfile === undefined ? profile : clientProfile
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const [notifications, setNotifications] = useState(initialNotifications)
-  const unreadCount = notifications.filter((notification) => !notification.read).length
   const isSignedIn = Boolean(navProfile)
   const isRestaurantAccount = navProfile?.role === 'restaurant' || navProfile?.role === 'owner'
   const isCustomerAccount = navProfile?.role === 'customer' || navProfile?.role === 'diner'
@@ -199,87 +195,11 @@ export default function UserNav({ profile }: Props) {
           </div>
 
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-            {isSignedIn && <Dialog.Root>
-              <Dialog.Trigger asChild>
-                <button
-                  type="button"
-                  aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : 'Notifications'}
-                  className="relative inline-flex h-11 w-11 items-center justify-center rounded-full text-[var(--plum)] hover:bg-white"
-                >
-                  <Bell aria-hidden="true" size={20} />
-                  {unreadCount > 0 && (
-                    <span className="absolute right-1 top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--crimson)] px-1 text-xs font-bold text-white">
-                      {unreadCount}
-                    </span>
-                  )}
-                </button>
-              </Dialog.Trigger>
-              <Dialog.Portal>
-                <Dialog.Overlay className="fixed inset-0 z-50 bg-[var(--plum)]/55 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out" />
-                <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[85dvh] w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-[var(--border)] bg-white p-5 shadow-2xl sm:p-7">
-                  <div className="mb-4 flex items-start justify-between gap-4">
-                    <div>
-                      <Dialog.Title className="esr-serif text-3xl font-bold">Notifications</Dialog.Title>
-                      <Dialog.Description className="mt-1 text-sm text-[var(--muted)]">
-                        Updates about your ESR vouchers and savings.
-                      </Dialog.Description>
-                    </div>
-                    <Dialog.Close asChild>
-                      <button
-                        type="button"
-                        aria-label="Close notifications"
-                        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--surface-muted)] text-[var(--plum)] hover:bg-[var(--surface-soft)]"
-                      >
-                        <X aria-hidden="true" size={20} />
-                      </button>
-                    </Dialog.Close>
-                  </div>
-
-                  <ul className="divide-y divide-[var(--border)]">
-                    {notifications.map((notification) => (
-                      <li key={notification.id} className="flex items-start justify-between gap-4 py-4">
-                        <div className="flex min-w-0 gap-3">
-                          {!notification.read && (
-                            <span className="mt-2 h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--crimson)]" aria-hidden="true" />
-                          )}
-                          <div className="min-w-0">
-                            <p className="font-bold text-[var(--plum)]">{notification.restaurant}</p>
-                            {notification.href ? (
-                              <Link href={notification.href} className="mt-1 inline-block min-h-11 py-2 text-sm text-[var(--crimson)] underline-offset-2 hover:underline">
-                                {notification.message}
-                              </Link>
-                            ) : (
-                              <p className="mt-1 text-sm text-[var(--muted)]">{notification.message}</p>
-                            )}
-                            <span className="mt-2 inline-block rounded-full bg-[var(--surface-muted)] px-2.5 py-1 text-xs font-semibold text-[var(--muted)]">
-                              ESR update
-                            </span>
-                            {!notification.read && <span className="sr-only">Unread</span>}
-                          </div>
-                        </div>
-                        {!notification.read && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setNotifications((current) =>
-                                current.map((item) =>
-                                  item.id === notification.id ? { ...item, read: true } : item
-                                )
-                              )
-                            }
-
-                            className="min-h-11 shrink-0 rounded-lg px-2 text-left text-sm font-bold text-[var(--crimson)] underline-offset-2 hover:underline"
-                          >
-                            <span className="sr-only">Mark {notification.restaurant} notification </span>
-                            Mark as read
-                          </button>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                </Dialog.Content>
-              </Dialog.Portal>
-            </Dialog.Root>}
+            {isSignedIn && (
+              <NotificationBell
+                description={isRestaurantAccount ? 'Claims, verified vouchers, reviews and ESR decisions on your offers.' : 'Updates about your ESR vouchers, savings and the restaurants you follow.'}
+              />
+            )}
 
             {accountLoading ? (
               <span role="status" aria-live="polite" aria-label="Loading account" className="inline-flex min-h-11 max-w-[25vw] items-center truncate rounded-full bg-[var(--surface-muted)] px-2 text-xs font-semibold text-[var(--plum)] sm:max-w-none sm:px-3 sm:text-sm">

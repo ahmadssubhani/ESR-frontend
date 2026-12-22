@@ -84,3 +84,9 @@ test('the database trigger checks the same fields as the server (plus derived pr
   const extras = triggerFields.filter((field) => !REAPPROVAL_FIELDS.includes(field))
   assert.deepEqual(extras.sort(), ['discounted_price', 'original_price'])
 })
+
+test('seconds dropped by the minute-precision date inputs do not count as a change', () => {
+  const stored = { ...approved, valid_from: '2026-12-22T00:00:42.000Z' }
+  assert.equal(approvalForOwnerSave(stored, { ...base, valid_from: '2026-12-22T05:00:00+05:00' }), null)
+  assert.deepEqual(approvalForOwnerSave(stored, { ...base, valid_from: '2026-12-22T05:01:00+05:00' }), PENDING_APPROVAL)
+})

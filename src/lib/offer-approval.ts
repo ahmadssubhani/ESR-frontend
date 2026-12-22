@@ -57,8 +57,9 @@ const NUMBER_FIELDS = new Set<keyof OfferTerms>(['discount_percent', 'minimum_bi
 function normalise(field: keyof OfferTerms, value: unknown): string | number | null {
   if (value === null || value === undefined || value === '') return null
   if (DATE_FIELDS.has(field)) {
+    // The portal edits dates to the minute, so seconds are ignored when comparing.
     const time = new Date(String(value)).getTime()
-    return Number.isNaN(time) ? String(value) : time
+    return Number.isNaN(time) ? String(value) : Math.floor(time / 60_000)
   }
   if (NUMBER_FIELDS.has(field)) {
     const number = Number(value)

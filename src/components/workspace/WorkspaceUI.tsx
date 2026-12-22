@@ -13,6 +13,8 @@ export type WorkspaceAction = {
   body?: Record<string, string | boolean>
   destructive?: boolean
   actionId?: string
+  /** Asked with window.confirm before the request is sent. */
+  confirm?: string
 }
 
 export type WorkspaceStackedCell = { primary: string; secondary?: string }
@@ -97,6 +99,7 @@ export function WorkspaceTable({
 
   async function runAction(action: WorkspaceAction) {
     if (!action.endpoint) return
+    if (action.confirm && !window.confirm(action.confirm)) return
     try {
       const response = await fetch(action.endpoint, {
         method: action.method || 'POST',
@@ -108,7 +111,8 @@ export function WorkspaceTable({
         setActionMessage(result?.error || `Could not ${action.label.toLocaleLowerCase()}.`)
         return
       }
-      setActionMessage(`${action.label} complete.`)
+      const result = await response.json().catch(() => null)
+      setActionMessage(typeof result?.message === 'string' ? result.message : `${action.label} complete.`)
       router.refresh()
     } catch {
       setActionMessage(`Could not ${action.label.toLocaleLowerCase()}. Check your connection and try again.`)
@@ -234,4 +238,24 @@ export function WorkspaceTable({
 
 export function LoadingCards() {
   return <div aria-label="Loading content" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{[0, 1, 2].map((item) => <div key={item} className="h-28 animate-pulse rounded-2xl bg-[var(--surface-muted)] motion-reduce:animate-none" />)}</div>
+}
+
+/** Shown instead of a portal page when its data could not be loaded. */
+export function WorkspaceError({ title, message, eyebrow = 'MY RESTAURANT' }: { title: string; message: string; eyebrow?: string }) {
+  const router = useRouter()
+  return (
+    <>
+      <WorkspaceHeading eyebrow={eyebrow} title={title} />
+      <div role="alert" className="rounded-[20px] bg-[#FBE9E5] px-6 py-12 text-center">
+        <p className="text-base font-semibold text-[var(--plum)]">{message}</p>
+        <button
+          type="button"
+          onClick={() => router.refresh()}
+          className="mt-4 min-h-11 rounded-[10px] bg-[var(--crimson)] px-5 text-sm font-bold text-white hover:bg-[var(--crimson-hover)]"
+        >
+          Try again
+        </button>
+      </div>
+    </>
+  )
 }

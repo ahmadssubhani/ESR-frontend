@@ -1,16 +1,17 @@
 'use client'
 
-import { useMemo, useState } from 'react'
-import { ChevronDown, Pencil } from 'lucide-react'
-import { createClient } from '@/lib/supabase/client'
-import { WorkspaceHeading } from '@/components/workspace/WorkspaceUI'
+import { useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { ChevronDown, ExternalLink, Loader2 } from 'lucide-react'
+import RestaurantPhotos, { type RestaurantPhoto } from '@/components/workspace/RestaurantPhotos'
+import { DETAIL_LIMITS, parseRestaurantDetails, type DetailErrors, type DetailField } from '@/lib/restaurant-details'
+import { hiddenReason } from '@/lib/restaurant-visibility'
 
-const CITIES = ['Karachi', 'Lahore', 'Islamabad', 'Rawalpindi', 'Faisalabad', 'Multan', 'Peshawar']
-const CATEGORIES = ['Pakistani', 'Burgers', 'Continental', 'BBQ', 'Cafés', 'Pizza']
 const inputClass =
-  'h-12 w-full rounded-xl border border-[var(--input-border)] bg-white px-3.5 text-base text-[var(--foreground)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)] disabled:bg-[var(--surface-soft)]'
+  'h-12 w-full rounded-xl border border-[var(--input-border)] bg-white px-3.5 text-base text-[var(--foreground)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)] disabled:bg-[var(--surface-soft)] aria-[invalid=true]:border-[var(--crimson)]'
 
-type RestaurantData = {
+export type WorkspaceRestaurant = {
   id: string
   name: string | null
   city: string | null
@@ -21,222 +22,196 @@ type RestaurantData = {
   lng: number | null
   phone_number: string | null
   email: string | null
+  website: string | null
   average_spend: number | null
   opening_hours: string | null
   is_active: boolean
+  needs_review: boolean | null
   amenities: string[] | null
   description: string | null
-  image_url: string | null
 }
 
-type ImageRecord = { id: string; image_url: string; storage_path: string | null; cover: boolean; sort_order: number }
-type PendingImage = { id: string; file: File; url: string }
-type FieldErrors = Partial<Record<'name' | 'city' | 'area' | 'address' | 'phone_number' | 'email', string>>
+function toForm(restaurant: WorkspaceRestaurant) {
+  return {
+    name: restaurant.name || '',
+    city: restaurant.city || '',
+    area: restaurant.area || '',
+    address: restaurant.address || '',
+    category_names: restaurant.category_names || [],
+    lat: restaurant.lat?.toString() || '',
+    lng: restaurant.lng?.toString() || '',
+    phone_number: restaurant.phone_number || '',
+    email: restaurant.email || '',
+    website: restaurant.website || '',
+    average_spend: restaurant.average_spend?.toString() || '',
+    opening_hours: restaurant.opening_hours || '',
+    is_active: restaurant.is_active !== false,
+    amenities: restaurant.amenities || [],
+    description: restaurant.description || '',
+  }
+}
+type FormState = ReturnType<typeof toForm>
+
+function FieldError({ id, message }: { id: string; message?: string }) {
+  return message ? <p id={id} className="text-sm font-medium text-[var(--crimson)]">{message}</p> : null
+}
+
+/** Chips with an input: Enter or comma adds, × removes. Used for categories and amenities. */
+function ChipInput({
+  id,
+  label,
+  values,
+  onChange,
+  placeholder,
+  suggestions,
+  max,
+  error,
+}: {
+  id: string
+  label: string
+  values: string[]
+  onChange: (next: string[]) => void
+  placeholder: string
+  suggestions?: string[]
+  max: number
+  error?: string
+}) {
+  const [draft, setDraft] = useState('')
+  function add(raw: string) {
+    const value = raw.trim().replace(/,$/, '').trim()
+    if (!value) return
+    if (!values.some((item) => item.toLowerCase() === value.toLowerCase()) && values.length < max) onChange([...values, value])
+    setDraft('')
+  }
+  return (
+    <div className="grid gap-1.5">
+      <label htmlFor={id} className="text-sm font-semibold text-[var(--plum)]">{label}</label>
+      <input
+        id={id}
+        value={draft}
+        list={suggestions ? `${id}-options` : undefined}
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ',') {
+            event.preventDefault()
+            add(draft)
+          } else if (event.key === 'Backspace' && !draft && values.length) {
+            onChange(values.slice(0, -1))
+          }
+        }}
+        onBlur={() => add(draft)}
+        placeholder={values.length >= max ? `Maximum ${max} reached` : placeholder}
+        disabled={values.length >= max}
+        aria-invalid={Boolean(error)}
+        aria-describedby={`${id}-hint${error ? ` ${id}-err` : ''}`}
+        className={inputClass}
+      />
+      {suggestions && (
+        <datalist id={`${id}-options`}>
+          {suggestions.map((item) => <option key={item} value={item} />)}
+        </datalist>
+      )}
+      <p id={`${id}-hint`} className="text-sm text-[var(--muted)]">Press Enter to add. {values.length}/{max}</p>
+      {values.length > 0 && (
+        <ul className="flex flex-wrap gap-2" aria-label={`${label} added`}>
+          {values.map((item) => (
+            <li key={item}>
+              <button
+                type="button"
+                onClick={() => onChange(values.filter((value) => value !== item))}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#FBE9E5] px-3.5 text-sm font-semibold text-[var(--plum)] hover:bg-[#F6D9D2]"
+              >
+                {item}
+                <span aria-hidden="true">×</span>
+                <span className="sr-only">Remove {item}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <FieldError id={`${id}-err`} message={error} />
+    </div>
+  )
+}
 
 export default function RestaurantWorkspaceForm({
   restaurant,
-  images = [],
-  readOnlyToggle = false,
-  startEditing = false,
-  headingEyebrow,
-  headingTitle,
-  onSaved,
+  images,
+  cityOptions,
+  categoryOptions,
 }: {
-  restaurant: RestaurantData | null
-  images?: ImageRecord[]
-  readOnlyToggle?: boolean
-  startEditing?: boolean
-  headingEyebrow?: string
-  headingTitle?: string
-  onSaved?: () => void
+  restaurant: WorkspaceRestaurant
+  images: RestaurantPhoto[]
+  cityOptions: string[]
+  categoryOptions: string[]
 }) {
-  const [editing, setEditing] = useState(!readOnlyToggle || startEditing)
-  const [form, setForm] = useState({
-    name: restaurant?.name || '',
-    city: restaurant?.city || '',
-    area: restaurant?.area || '',
-    address: restaurant?.address || '',
-    category_names: restaurant?.category_names || [],
-    lat: restaurant?.lat?.toString() || '',
-    lng: restaurant?.lng?.toString() || '',
-    phone_number: restaurant?.phone_number || '',
-    email: restaurant?.email || '',
-    average_spend: restaurant?.average_spend?.toString() || '',
-    opening_hours: restaurant?.opening_hours || '',
-    is_active: restaurant?.is_active !== false,
-    amenities: restaurant?.amenities || [],
-    description: restaurant?.description || '',
-  })
-  const [amenityInput, setAmenityInput] = useState('')
-  const [selectedImages, setSelectedImages] = useState<PendingImage[]>([])
-  const [keptImages, setKeptImages] = useState(images)
+  const router = useRouter()
+  const [saved, setSaved] = useState<FormState>(() => toForm(restaurant))
+  const [form, setForm] = useState<FormState>(saved)
+  const [savedVisibility, setSavedVisibility] = useState({ is_active: restaurant.is_active, needs_review: restaurant.needs_review })
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
-  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
+  const [fieldErrors, setFieldErrors] = useState<DetailErrors>({})
 
-  const visibleImages = useMemo(
-    () => [
-      ...keptImages.map((image) => ({ id: image.id, url: image.image_url, existing: true })),
-      ...selectedImages.map((image) => ({ id: image.id, url: image.url, existing: false })),
-    ],
-    [keptImages, selectedImages]
-  )
+  const dirty = useMemo(() => JSON.stringify(form) !== JSON.stringify(saved), [form, saved])
+  const cities = useMemo(() => {
+    const list = [...cityOptions]
+    if (saved.city && !list.some((city) => city.toLowerCase() === saved.city.toLowerCase())) list.unshift(saved.city)
+    return list
+  }, [cityOptions, saved.city])
+  const hidden = hiddenReason(savedVisibility)
 
-  function setField<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+
+  function setField<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((current) => ({ ...current, [key]: value }))
-    if (key in fieldErrors) {
-      setFieldErrors((current) => ({ ...current, [key]: undefined }))
-    }
+    setMessage('')
+    if (fieldErrors[key as DetailField]) setFieldErrors((current) => ({ ...current, [key]: undefined }))
   }
 
-  function validateForm(): FieldErrors {
-    const errors: FieldErrors = {}
-    if (!form.name.trim()) errors.name = 'Enter the restaurant name.'
-    if (!form.city.trim()) errors.city = 'Choose a city.'
-    if (!form.area.trim()) errors.area = 'Enter the area or neighbourhood.'
-    if (!form.address.trim()) errors.address = 'Enter the full street address.'
-    if (!form.phone_number.trim()) errors.phone_number = 'Enter the restaurant phone number.'
-    if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
-      errors.email = 'Enter a valid email address.'
-    }
-    return errors
-  }
-
-  function addAmenities(event: React.KeyboardEvent<HTMLInputElement>) {
-    if (event.key !== 'Enter' && event.key !== ',') return
-    event.preventDefault()
-    const value = amenityInput.trim().replace(/,$/, '')
-    if (value && !form.amenities.includes(value)) setField('amenities', [...form.amenities, value])
-    setAmenityInput('')
-  }
-
-  function addImages(files: FileList | null) {
-    if (!files) return
-    const next = Array.from(files)
-    if (keptImages.length + selectedImages.length + next.length > 5) {
-      setError('You can upload up to five restaurant images.')
-      return
-    }
-    const invalid = next.find((file) => !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 1024 * 1024)
-    if (invalid) {
-      setError('Images must be JPG, PNG or WebP and no larger than 1 MB each.')
-      return
-    }
-    setError('')
-    setSelectedImages((current) => [
-      ...current,
-      ...next.map((file) => ({ id: crypto.randomUUID(), file, url: URL.createObjectURL(file) })),
-    ])
-  }
-
-  function removeImage(id: string) {
-    setKeptImages((current) => current.filter((image) => image.id !== id))
-    setSelectedImages((current) => {
-      const removed = current.find((image) => image.id === id)
-      if (removed) URL.revokeObjectURL(removed.url)
-      return current.filter((image) => image.id !== id)
-    })
+  function describedBy(field: DetailField, id: string) {
+    return fieldErrors[field] ? `${id}-err` : undefined
   }
 
   async function save(event: React.FormEvent) {
     event.preventDefault()
-    const errors = validateForm()
-    setFieldErrors(errors)
-    if (Object.keys(errors).length > 0) {
-      setError('Check the highlighted required fields below.')
+    setMessage('')
+    const checked = parseRestaurantDetails(form)
+    if ('errors' in checked) {
+      setFieldErrors(checked.errors)
+      setError('Check the highlighted fields below.')
+      document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
       return
     }
-
-    setLoading(true)
+    setFieldErrors({})
     setError('')
-    setMessage('')
-
-    const payload = {
-      ...form,
-      lat: form.lat ? Number(form.lat) : null,
-      lng: form.lng ? Number(form.lng) : null,
-      average_spend: form.average_spend ? Number(form.average_spend) : null,
-      image_url: keptImages[0]?.image_url || restaurant?.image_url || null,
-    }
+    setLoading(true)
     try {
-      const endpoint = restaurant ? `/api/restaurants/${restaurant.id}` : '/api/restaurants'
-      const response = await fetch(endpoint, {
-        method: restaurant ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
-      const result = await response.json()
-      if (!response.ok) {
-        setError(result.error || 'Could not save this restaurant.')
-        return
-      }
-      const restaurantId = restaurant?.id || result.id
-      if (!restaurantId) {
-        setError('The restaurant was saved, but its identifier was not returned.')
-        return
-      }
-      const supabase = createClient()
-      const imageRows: ImageRecord[] = [...keptImages]
-      for (const [index, pending] of selectedImages.entries()) {
-        const path = `${restaurantId}/${crypto.randomUUID()}-${pending.file.name.replace(/[^\w.-]/g, '-')}`
-        const { error: uploadError } = await supabase.storage
-          .from('restaurant-images')
-          .upload(path, pending.file, { contentType: pending.file.type, upsert: false })
-        if (uploadError) {
-          setError(`Restaurant details were saved, but an image could not be uploaded: ${uploadError.message}`)
-          return
-        }
-        const { data: urlData } = supabase.storage.from('restaurant-images').getPublicUrl(path)
-        const { data: savedImage, error: imageError } = await supabase
-          .from('restaurant_images')
-          .insert({
-            restaurant_id: restaurantId,
-            image_url: urlData.publicUrl,
-            storage_path: path,
-            cover: imageRows.length === 0 && index === 0,
-            sort_order: imageRows.length,
-          })
-          .select('id, image_url, storage_path, cover, sort_order')
-          .single()
-        if (imageError || !savedImage) {
-          setError(`Restaurant details were saved, but image metadata could not be saved: ${imageError?.message || 'Unknown error.'}`)
-          return
-        }
-        imageRows.push(savedImage)
-      }
-      for (const removed of images.filter((image) => !keptImages.some((kept) => kept.id === image.id))) {
-        if (removed.storage_path) {
-          const { error: storageError } = await supabase.storage.from('restaurant-images').remove([removed.storage_path])
-          if (storageError) {
-            setError(`Restaurant details were saved, but an image could not be removed: ${storageError.message}`)
-            return
-          }
-        }
-        const { error: removeError } = await supabase.from('restaurant_images').delete().eq('id', removed.id)
-        if (removeError) {
-          setError(`Restaurant details were saved, but image metadata could not be removed: ${removeError.message}`)
-          return
-        }
-      }
-      const coverUrl = imageRows[0]?.image_url || null
-      const coverResponse = await fetch(`/api/restaurants/${restaurantId}`, {
+      const response = await fetch(`/api/restaurants/${restaurant.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...payload, image_url: coverUrl }),
+        body: JSON.stringify(checked.details),
       })
-      if (!coverResponse.ok) {
-        const coverResult = await coverResponse.json()
-        setError(coverResult.error || 'Details saved, but the cover image could not be updated.')
+      const result = await response.json().catch(() => null)
+      if (!response.ok) {
+        if (result?.fields) setFieldErrors(result.fields)
+        setError(result?.error || 'Could not save the restaurant details. Try again.')
         return
       }
-      setSelectedImages([])
-      setKeptImages(imageRows.sort((a, b) => a.sort_order - b.sort_order))
+      const next = toForm(result as WorkspaceRestaurant)
+      setSaved(next)
+      setForm(next)
+      setSavedVisibility({ is_active: result.is_active, needs_review: result.needs_review })
       setMessage('Restaurant details saved.')
-      if (readOnlyToggle) setEditing(false)
-      onSaved?.()
+      router.refresh()
     } catch {
-      setError('Could not save restaurant details. Check your connection and try again.')
+      setError('Could not save the restaurant details. Check your connection and try again.')
     } finally {
       setLoading(false)
     }
@@ -244,323 +219,194 @@ export default function RestaurantWorkspaceForm({
 
   return (
     <div>
-      {headingEyebrow && headingTitle && (
-        <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
-          <div className="min-w-0">
-            <p className="esr-eyebrow">{headingEyebrow}</p>
-            <h1 className="mt-2 esr-serif text-3xl font-bold text-[var(--plum)] sm:text-4xl">
-              {form.name.trim() || headingTitle}
-            </h1>
-          </div>
-          {readOnlyToggle && !editing && (
-            <button
-              type="button"
-              onClick={() => { setEditing(true); setMessage(''); setError('') }}
-              className="inline-flex min-h-11 items-center gap-2 rounded-[10px] border border-[var(--border)] bg-white px-4 text-sm font-semibold text-[var(--plum)] hover:bg-[var(--surface-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)]"
-            >
-              <Pencil aria-hidden="true" size={16} />
-              Edit restaurant
-            </button>
-          )}
-        </header>
-      )}
-      {!headingEyebrow && headingTitle && (
-        <WorkspaceHeading eyebrow="YOUR PARTNER NETWORK" title={headingTitle} />
+      <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <p className="esr-eyebrow">RESTAURANT DETAILS</p>
+          <h1 className="mt-2 esr-serif text-3xl font-bold text-[var(--plum)] sm:text-4xl">{saved.name || 'My restaurant'}</h1>
+        </div>
+        <Link
+          href={`/restaurants/${restaurant.id}`}
+          target="_blank"
+          className="inline-flex min-h-11 items-center gap-2 rounded-[10px] border border-[var(--border)] bg-white px-4 text-sm font-semibold text-[var(--plum)] hover:bg-[var(--surface-soft)]"
+        >
+          <ExternalLink aria-hidden="true" size={16} />
+          View public page
+        </Link>
+      </header>
+
+      {hidden && (
+        <p role="note" className="mb-4 rounded-xl border border-[var(--border)] bg-[var(--surface-soft)] px-4 py-3 text-sm font-semibold text-[var(--plum)]">
+          {hidden}
+        </p>
       )}
 
-      <form onSubmit={save} noValidate className="pb-24">
-        {error && (
-          <p role="alert" className="mb-4 rounded-xl bg-[#FBE9E5] px-4 py-3 text-sm font-semibold text-[var(--plum)]">
-            {error}
-          </p>
-        )}
-        {message && (
-          <p role="status" aria-live="polite" className="mb-4 rounded-xl bg-[#FBE9E5] px-4 py-3 text-sm font-semibold text-[var(--plum)]">
-            {message}
-          </p>
-        )}
+      <form onSubmit={save} noValidate>
+        {error && <p role="alert" className="mb-4 rounded-xl bg-[#FBE9E5] px-4 py-3 text-sm font-semibold text-[var(--crimson)]">{error}</p>}
 
-        <fieldset disabled={!editing || loading} className="grid gap-5 rounded-[20px] border border-[var(--border)] bg-white p-5 sm:grid-cols-2 sm:p-7">
+        <fieldset disabled={loading} className="grid gap-5 rounded-[20px] border border-[var(--border)] bg-white p-5 sm:grid-cols-2 sm:p-7">
           <legend className="sr-only">Restaurant details</legend>
 
           <div className="grid gap-1.5">
             <label htmlFor="rest-name" className="text-sm font-semibold text-[var(--plum)]">
-              Restaurant name <span aria-hidden="true">*</span>
-              <span className="sr-only">(required)</span>
+              Restaurant name <span aria-hidden="true">*</span><span className="sr-only">(required)</span>
             </label>
-            <input
-              id="rest-name"
-              required
-              aria-invalid={Boolean(fieldErrors.name)}
-              aria-describedby={fieldErrors.name ? 'rest-name-err' : undefined}
-              value={form.name}
-              onChange={(event) => setField('name', event.target.value)}
-              className={inputClass}
-            />
-            {fieldErrors.name && <p id="rest-name-err" className="text-sm font-medium text-[var(--crimson)]">{fieldErrors.name}</p>}
+            <input id="rest-name" required maxLength={DETAIL_LIMITS.name} aria-invalid={Boolean(fieldErrors.name)} aria-describedby={describedBy('name', 'rest-name')} value={form.name} onChange={(event) => setField('name', event.target.value)} className={inputClass} />
+            <FieldError id="rest-name-err" message={fieldErrors.name} />
           </div>
 
           <div className="grid gap-1.5">
             <label htmlFor="rest-city" className="text-sm font-semibold text-[var(--plum)]">
-              City <span aria-hidden="true">*</span>
-              <span className="sr-only">(required)</span>
+              City <span aria-hidden="true">*</span><span className="sr-only">(required)</span>
             </label>
             <div className="relative">
-              <select
-                id="rest-city"
-                required
-                aria-invalid={Boolean(fieldErrors.city)}
-                aria-describedby={fieldErrors.city ? 'rest-city-err' : undefined}
-                value={form.city}
-                onChange={(event) => setField('city', event.target.value)}
-                className={`${inputClass} appearance-none pr-10`}
-              >
+              <select id="rest-city" required aria-invalid={Boolean(fieldErrors.city)} aria-describedby={describedBy('city', 'rest-city')} value={form.city} onChange={(event) => setField('city', event.target.value)} className={`${inputClass} appearance-none pr-10`}>
                 <option value="">Select a city</option>
-                {CITIES.map((city) => <option key={city}>{city}</option>)}
+                {cities.map((city) => <option key={city}>{city}</option>)}
               </select>
               <ChevronDown aria-hidden="true" size={18} className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[var(--plum)]" />
             </div>
-            {fieldErrors.city && <p id="rest-city-err" className="text-sm font-medium text-[var(--crimson)]">{fieldErrors.city}</p>}
+            <FieldError id="rest-city-err" message={fieldErrors.city} />
           </div>
 
           <div className="grid gap-1.5">
             <label htmlFor="rest-area" className="text-sm font-semibold text-[var(--plum)]">
-              Area / neighbourhood <span aria-hidden="true">*</span>
-              <span className="sr-only">(required)</span>
+              Area / neighbourhood <span aria-hidden="true">*</span><span className="sr-only">(required)</span>
             </label>
-            <input
-              id="rest-area"
-              required
-              aria-invalid={Boolean(fieldErrors.area)}
-              aria-describedby={fieldErrors.area ? 'rest-area-err' : undefined}
-              value={form.area}
-              onChange={(event) => setField('area', event.target.value)}
-              className={inputClass}
-            />
-            {fieldErrors.area && <p id="rest-area-err" className="text-sm font-medium text-[var(--crimson)]">{fieldErrors.area}</p>}
+            <input id="rest-area" required maxLength={DETAIL_LIMITS.area} aria-invalid={Boolean(fieldErrors.area)} aria-describedby={describedBy('area', 'rest-area')} value={form.area} onChange={(event) => setField('area', event.target.value)} className={inputClass} />
+            <FieldError id="rest-area-err" message={fieldErrors.area} />
           </div>
 
-          <fieldset className="grid gap-2 sm:col-span-2">
-            <legend className="text-sm font-semibold text-[var(--plum)]">Categories</legend>
-            <div className="flex flex-wrap gap-2">
-              {CATEGORIES.map((category) => {
-                const checked = form.category_names.includes(category)
-                return (
-                  <label
-                    key={category}
-                    className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors ${
-                      checked
-                        ? 'border-[var(--plum)] bg-[var(--plum)] text-white'
-                        : 'border-[var(--border)] bg-white text-[var(--plum)] hover:bg-[var(--surface-soft)]'
-                    } ${!editing ? 'cursor-default opacity-90' : ''}`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={(event) =>
-                        setField(
-                          'category_names',
-                          event.target.checked
-                            ? [...form.category_names, category]
-                            : form.category_names.filter((item) => item !== category)
-                        )
-                      }
-                      className="h-4 w-4 accent-[var(--crimson)]"
-                    />
-                    {category}
-                  </label>
-                )
-              })}
+          <div className="grid gap-1.5">
+            <label htmlFor="rest-status" className="text-sm font-semibold text-[var(--plum)]">Status</label>
+            <div className="relative">
+              <select id="rest-status" value={form.is_active ? 'active' : 'paused'} onChange={(event) => setField('is_active', event.target.value === 'active')} className={`${inputClass} appearance-none pr-10`}>
+                <option value="active">Active: diners can see it</option>
+                <option value="paused">Paused: hidden from diners</option>
+              </select>
+              <ChevronDown aria-hidden="true" size={18} className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[var(--plum)]" />
             </div>
-          </fieldset>
+          </div>
 
           <div className="grid gap-1.5 sm:col-span-2">
             <label htmlFor="rest-address" className="text-sm font-semibold text-[var(--plum)]">
-              Full street address <span aria-hidden="true">*</span>
-              <span className="sr-only">(required)</span>
+              Full street address <span aria-hidden="true">*</span><span className="sr-only">(required)</span>
             </label>
-            <input
-              id="rest-address"
-              required
-              aria-invalid={Boolean(fieldErrors.address)}
-              aria-describedby={fieldErrors.address ? 'rest-address-err' : undefined}
-              value={form.address}
-              onChange={(event) => setField('address', event.target.value)}
-              className={inputClass}
-            />
-            {fieldErrors.address && <p id="rest-address-err" className="text-sm font-medium text-[var(--crimson)]">{fieldErrors.address}</p>}
+            <input id="rest-address" required maxLength={DETAIL_LIMITS.address} aria-invalid={Boolean(fieldErrors.address)} aria-describedby={describedBy('address', 'rest-address')} value={form.address} onChange={(event) => setField('address', event.target.value)} className={inputClass} />
+            <FieldError id="rest-address-err" message={fieldErrors.address} />
           </div>
 
-          <label className="grid gap-1.5 text-sm font-semibold text-[var(--plum)]">
-            Latitude
-            <input type="number" step="any" value={form.lat} onChange={(event) => setField('lat', event.target.value)} className={inputClass} />
-          </label>
-          <label className="grid gap-1.5 text-sm font-semibold text-[var(--plum)]">
-            Longitude
-            <input type="number" step="any" value={form.lng} onChange={(event) => setField('lng', event.target.value)} className={inputClass} />
-          </label>
+          <div className="sm:col-span-2">
+            <ChipInput
+              id="rest-categories"
+              label="Categories"
+              values={form.category_names}
+              onChange={(next) => setField('category_names', next)}
+              placeholder="e.g. BBQ, then press Enter"
+              suggestions={categoryOptions}
+              max={DETAIL_LIMITS.categories}
+              error={fieldErrors.category_names}
+            />
+          </div>
+
+          <div className="grid gap-1.5">
+            <label htmlFor="rest-lat" className="text-sm font-semibold text-[var(--plum)]">Latitude</label>
+            <input id="rest-lat" type="number" step="any" inputMode="decimal" aria-invalid={Boolean(fieldErrors.lat)} aria-describedby={describedBy('lat', 'rest-lat')} value={form.lat} onChange={(event) => setField('lat', event.target.value)} className={inputClass} />
+            <FieldError id="rest-lat-err" message={fieldErrors.lat} />
+          </div>
+          <div className="grid gap-1.5">
+            <label htmlFor="rest-lng" className="text-sm font-semibold text-[var(--plum)]">Longitude</label>
+            <input id="rest-lng" type="number" step="any" inputMode="decimal" aria-invalid={Boolean(fieldErrors.lng)} aria-describedby={describedBy('lng', 'rest-lng')} value={form.lng} onChange={(event) => setField('lng', event.target.value)} className={inputClass} />
+            <FieldError id="rest-lng-err" message={fieldErrors.lng} />
+          </div>
 
           <div className="grid gap-1.5">
             <label htmlFor="rest-phone" className="text-sm font-semibold text-[var(--plum)]">
-              Restaurant phone <span aria-hidden="true">*</span>
-              <span className="sr-only">(required)</span>
+              Restaurant phone <span aria-hidden="true">*</span><span className="sr-only">(required)</span>
             </label>
-            <input
-              id="rest-phone"
-              required
-              type="tel"
-              autoComplete="tel"
-              aria-invalid={Boolean(fieldErrors.phone_number)}
-              aria-describedby={fieldErrors.phone_number ? 'rest-phone-err' : undefined}
-              value={form.phone_number}
-              onChange={(event) => setField('phone_number', event.target.value)}
-              className={inputClass}
-            />
-            {fieldErrors.phone_number && <p id="rest-phone-err" className="text-sm font-medium text-[var(--crimson)]">{fieldErrors.phone_number}</p>}
+            <input id="rest-phone" required type="tel" autoComplete="tel" maxLength={DETAIL_LIMITS.phone_number} aria-invalid={Boolean(fieldErrors.phone_number)} aria-describedby={describedBy('phone_number', 'rest-phone')} value={form.phone_number} onChange={(event) => setField('phone_number', event.target.value)} className={inputClass} />
+            <FieldError id="rest-phone-err" message={fieldErrors.phone_number} />
+          </div>
+          <div className="grid gap-1.5">
+            <label htmlFor="rest-email" className="text-sm font-semibold text-[var(--plum)]">Contact email</label>
+            <input id="rest-email" type="email" autoComplete="email" maxLength={DETAIL_LIMITS.email} aria-invalid={Boolean(fieldErrors.email)} aria-describedby={describedBy('email', 'rest-email')} value={form.email} onChange={(event) => setField('email', event.target.value)} className={inputClass} />
+            <FieldError id="rest-email-err" message={fieldErrors.email} />
           </div>
 
           <div className="grid gap-1.5">
-            <label htmlFor="rest-email" className="text-sm font-semibold text-[var(--plum)]">Contact email</label>
-            <input
-              id="rest-email"
-              type="email"
-              autoComplete="email"
-              aria-invalid={Boolean(fieldErrors.email)}
-              aria-describedby={fieldErrors.email ? 'rest-email-err' : undefined}
-              value={form.email}
-              onChange={(event) => setField('email', event.target.value)}
-              className={inputClass}
-            />
-            {fieldErrors.email && <p id="rest-email-err" className="text-sm font-medium text-[var(--crimson)]">{fieldErrors.email}</p>}
+            <label htmlFor="rest-website" className="text-sm font-semibold text-[var(--plum)]">Website</label>
+            <input id="rest-website" type="url" inputMode="url" placeholder="https://" maxLength={DETAIL_LIMITS.website} aria-invalid={Boolean(fieldErrors.website)} aria-describedby={describedBy('website', 'rest-website')} value={form.website} onChange={(event) => setField('website', event.target.value)} className={inputClass} />
+            <FieldError id="rest-website-err" message={fieldErrors.website} />
+          </div>
+          <div className="grid gap-1.5">
+            <label htmlFor="rest-spend" className="text-sm font-semibold text-[var(--plum)]">Average spend per person (PKR)</label>
+            <input id="rest-spend" type="number" min="0" step="1" inputMode="numeric" aria-invalid={Boolean(fieldErrors.average_spend)} aria-describedby={describedBy('average_spend', 'rest-spend')} value={form.average_spend} onChange={(event) => setField('average_spend', event.target.value)} className={inputClass} />
+            <FieldError id="rest-spend-err" message={fieldErrors.average_spend} />
           </div>
 
-          <label className="grid gap-1.5 text-sm font-semibold text-[var(--plum)]">
-            Average spend per person (PKR)
-            <input type="number" min="0" step="1" value={form.average_spend} onChange={(event) => setField('average_spend', event.target.value)} className={inputClass} />
-          </label>
-          <label className="grid gap-1.5 text-sm font-semibold text-[var(--plum)]">
-            Opening hours (PKT)
-            <input value={form.opening_hours} onChange={(event) => setField('opening_hours', event.target.value)} placeholder="e.g. 12 pm – 11 pm" className={inputClass} />
-          </label>
-
-          <label className="grid gap-1.5 text-sm font-semibold text-[var(--plum)]">
-            Status
-            <span className="relative">
-              <select value={form.is_active ? 'active' : 'paused'} onChange={(event) => setField('is_active', event.target.value === 'active')} className={`${inputClass} appearance-none pr-10`}>
-                <option value="active">Active</option>
-                <option value="paused">Paused</option>
-              </select>
-              <ChevronDown aria-hidden="true" size={18} className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[var(--plum)]" />
-            </span>
-          </label>
+          <div className="grid gap-1.5 sm:col-span-2">
+            <label htmlFor="rest-hours" className="text-sm font-semibold text-[var(--plum)]">Opening hours (PKT)</label>
+            <input id="rest-hours" maxLength={DETAIL_LIMITS.opening_hours} placeholder="e.g. Mon–Sun 12 pm – 11 pm" aria-invalid={Boolean(fieldErrors.opening_hours)} aria-describedby={describedBy('opening_hours', 'rest-hours')} value={form.opening_hours} onChange={(event) => setField('opening_hours', event.target.value)} className={inputClass} />
+            <FieldError id="rest-hours-err" message={fieldErrors.opening_hours} />
+          </div>
 
           <div className="sm:col-span-2">
-            <label htmlFor="restaurant-amenities" className="grid gap-1.5 text-sm font-semibold text-[var(--plum)]">
-              Amenities
-              <input
-                id="restaurant-amenities"
-                value={amenityInput}
-                onChange={(event) => setAmenityInput(event.target.value)}
-                onKeyDown={addAmenities}
-                placeholder="Type an amenity and press Enter"
-                className={inputClass}
-              />
-            </label>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {form.amenities.map((amenity) => (
-                <button
-                  key={amenity}
-                  type="button"
-                  disabled={!editing}
-                  onClick={() => setField('amenities', form.amenities.filter((item) => item !== amenity))}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#FBE9E5] px-3.5 text-sm font-semibold text-[var(--plum)] disabled:opacity-80"
-                >
-                  {amenity}
-                  {editing && <span aria-hidden="true">×</span>}
-                  <span className="sr-only">Remove {amenity}</span>
-                </button>
-              ))}
-            </div>
+            <ChipInput
+              id="rest-amenities"
+              label="Amenities"
+              values={form.amenities}
+              onChange={(next) => setField('amenities', next)}
+              placeholder="e.g. Parking, then press Enter"
+              max={DETAIL_LIMITS.amenities}
+              error={fieldErrors.amenities}
+            />
           </div>
 
-          <label className="grid gap-1.5 text-sm font-semibold text-[var(--plum)] sm:col-span-2">
-            Description
+          <div className="grid gap-1.5 sm:col-span-2">
+            <label htmlFor="rest-description" className="text-sm font-semibold text-[var(--plum)]">Description</label>
             <textarea
-              rows={4}
-              value={form.description || ''}
+              id="rest-description"
+              rows={5}
+              maxLength={DETAIL_LIMITS.description}
+              value={form.description}
               onChange={(event) => setField('description', event.target.value)}
+              aria-invalid={Boolean(fieldErrors.description)}
+              aria-describedby={`rest-description-count${fieldErrors.description ? ' rest-description-err' : ''}`}
+              placeholder="What makes your restaurant special: signature dishes, atmosphere, who it suits."
               className="w-full rounded-xl border border-[var(--input-border)] bg-white p-3.5 text-base text-[var(--foreground)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus)] disabled:bg-[var(--surface-soft)]"
             />
-          </label>
-
-          <div className="grid gap-2.5 sm:col-span-2">
-            <span className="text-sm font-semibold text-[var(--plum)]">Images (up to 5, JPG / PNG / WebP, max 1 MB each)</span>
-            {editing && (
-              <label className="inline-flex min-h-11 w-fit cursor-pointer items-center rounded-[10px] border border-[var(--border)] bg-white px-4 text-sm font-semibold text-[var(--plum)] hover:bg-[var(--surface-soft)]">
-                Upload images
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  multiple
-                  onChange={(event) => {
-                    addImages(event.target.files)
-                    event.currentTarget.value = ''
-                  }}
-                  disabled={!editing || loading}
-                  className="sr-only"
-                />
-              </label>
-            )}
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-              {visibleImages.map((image, index) => (
-                <div key={image.id} className="overflow-hidden rounded-xl border border-[var(--border)] bg-white">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={image.url} alt={index === 0 ? 'Restaurant cover image' : `Restaurant image ${index + 1}`} className="h-24 w-full object-cover" />
-                  <div className="flex items-center justify-between gap-2 px-2.5 py-2">
-                    <span className="text-sm font-semibold text-[var(--plum)]">{index === 0 ? 'Cover' : `Image ${index + 1}`}</span>
-                    {editing && (
-                      <button
-                        type="button"
-                        onClick={() => removeImage(image.id)}
-                        aria-label={`Remove restaurant image ${index + 1}`}
-                        className="min-h-9 rounded-lg px-2 text-sm font-semibold text-[var(--crimson)] underline"
-                      >
-                        Remove
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
+            <p id="rest-description-count" className="text-right text-sm text-[var(--muted)]">{form.description.length}/{DETAIL_LIMITS.description}</p>
+            <FieldError id="rest-description-err" message={fieldErrors.description} />
           </div>
         </fieldset>
 
-        {(!readOnlyToggle || editing) && (
-          <div className="sticky bottom-3 z-10 mt-4 flex flex-wrap justify-end gap-3 rounded-[20px] border border-[var(--border)] bg-white/95 p-3 shadow-lg backdrop-blur">
-            {readOnlyToggle && (
-              <button
-                type="button"
-                onClick={() => {
-                  setEditing(false)
-                  setError('')
-                  setMessage('')
-                  setFieldErrors({})
-                }}
-                className="min-h-11 rounded-[10px] border border-[var(--border)] bg-white px-4 text-sm font-semibold text-[var(--plum)] hover:bg-[var(--surface-soft)]"
-              >
-                Cancel
-              </button>
-            )}
-            <button
-              type="submit"
-              disabled={loading}
-              className="min-h-11 rounded-[10px] bg-[var(--crimson)] px-5 text-sm font-bold text-white hover:bg-[var(--crimson-hover)] disabled:opacity-60"
-            >
-              {loading ? 'Saving…' : restaurant ? 'Save changes' : 'Add restaurant'}
-            </button>
-          </div>
-        )}
+        <div className="sticky bottom-3 z-10 mt-4 flex flex-wrap items-center justify-end gap-3 rounded-[20px] border border-[var(--border)] bg-white/95 p-3 shadow-lg backdrop-blur">
+          <p role="status" aria-live="polite" className="mr-auto px-2 text-sm font-semibold text-[var(--plum)]">
+            {loading ? 'Saving…' : message || (dirty ? 'You have unsaved changes.' : 'All changes saved.')}
+          </p>
+          <button
+            type="button"
+            disabled={!dirty || loading}
+            onClick={() => {
+              setForm(saved)
+              setFieldErrors({})
+              setError('')
+            }}
+            className="min-h-11 rounded-[10px] border border-[var(--border)] bg-white px-4 text-sm font-semibold text-[var(--plum)] hover:bg-[var(--surface-soft)] disabled:opacity-50"
+          >
+            Discard changes
+          </button>
+          <button
+            type="submit"
+            disabled={loading}
+            className="inline-flex min-h-11 items-center gap-2 rounded-[10px] bg-[var(--crimson)] px-5 text-sm font-bold text-white hover:bg-[var(--crimson-hover)] disabled:opacity-60"
+          >
+            {loading && <Loader2 aria-hidden="true" size={16} className="animate-spin" />}
+            {loading ? 'Saving…' : 'Save changes'}
+          </button>
+        </div>
       </form>
+
+      <RestaurantPhotos initialPhotos={images} />
     </div>
   )
 }

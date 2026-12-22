@@ -2,6 +2,7 @@ import { Suspense } from 'react'
 import type { Metadata } from 'next'
 import OffersClient from '@/components/user/OffersClient'
 import { DEMO_OFFERS } from '@/lib/demo-data'
+import { NOT_UNDER_REVIEW } from '@/lib/restaurant-visibility'
 import { createAdminClient } from '@/lib/supabase/server'
 
 export const metadata: Metadata = {
@@ -23,6 +24,7 @@ export default async function OffersPage() {
       .eq('is_redeemable', true)
       .eq('is_bumper', false)
       .eq('restaurants.is_active', true)
+      .or(NOT_UNDER_REVIEW, { referencedTable: 'restaurants' })
       .lte('valid_from', new Date().toISOString())
       .gte('valid_till', new Date().toISOString())
       .order('created_at', { ascending: false })

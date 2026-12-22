@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createAdminClient, createClient, getApiUser } from '@/lib/supabase/server'
+import { requireWorkspaceApi } from '@/lib/api/workspace-api-auth'
 
 type OfferData = {
   restaurant_id: string
   status: string
   approval_status: boolean
+  approval_state?: string | null
   is_redeemable: boolean
   valid_from: string
   valid_till: string
@@ -16,13 +17,9 @@ type OfferData = {
 }
 
 export async function POST(request: NextRequest) {
-  const supabase = await createClient()
-  const { data: { user } } = await getApiUser(supabase)
-  if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 })
-  const { data: profile } = await supabase.from('profiles').select('role, restaurant_id, status').eq('id', user.id).single()
-  if (profile?.role !== 'restaurant' || profile.status === 'suspended' || !profile.restaurant_id) {
-    return NextResponse.json({ error: 'Restaurant workspace access required.' }, { status: 403 })
-  }
+  const auth = await requireWorkspaceApi()
+  if ('response' in auth) return auth.response
+  const { user, restaurantId } = auth
 
   const body: unknown = await request.json().catch(() => null)
   if (!body || typeof body !== 'object') return NextResponse.json({ error: 'Enter a voucher code and bill amount.' }, { status: 400 })
@@ -33,10 +30,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Enter a valid ESR voucher code and bill amount.' }, { status: 400 })
   }
 
-  const admin = await createAdminClient()
+  const admin = auth.db
   const { data: claimData, error: claimError } = await admin
     .from('user_coupons')
-    .select('id, status, voucher_code, used_at, offers!inner(restaurant_id, status, approval_status, is_redeemable, valid_from, valid_till, discount_percent, minimum_bill, maximum_saving, original_price, discounted_price)')
+    .select('id, status, voucher_code, used_at, offers!inner(restaurant_id, status, approval_status, approval_state, is_redeemable, valid_from, valid_till, discount_percent, minimum_bill, maximum_saving, original_price, discounted_price)')
     .eq('voucher_code', normalizedCode)
     .maybeSingle()
   if (claimError) {
@@ -53,12 +50,20 @@ export async function POST(request: NextRequest) {
 
   if (!claim) return NextResponse.json({ error: 'Unknown voucher code.' }, { status: 404 })
   const offer = Array.isArray(claim.offers) ? claim.offers[0] : claim.offers
-  if (!offer || offer.restaurant_id !== profile.restaurant_id) {
+  if (!offer || offer.restaurant_id !== restaurantId) {
     return NextResponse.json({ error: 'This voucher is not for your restaurant.' }, { status: 404 })
   }
   if (claim.status === 'verified') return NextResponse.json({ error: 'This voucher code has already been used.' }, { status: 409 })
 
   const now = Date.now()
+  if (offer.approval_state === 'pending' || offer.approval_state === 'rejected') {
+    return NextResponse.json({
+      error: offer.approval_state === 'pending'
+        ? 'This offer is waiting for ESR approval, so its vouchers cannot be used until it is approved.'
+        : 'ESR has not approved this offer, so its vouchers cannot be used.',
+    }, { status: 409 })
+  }
+  if (offer.status === 'paused') return NextResponse.json({ error: 'This offer is paused. Resume it to accept its vouchers.' }, { status: 409 })
   if (offer.status !== 'active' || !offer.approval_status || !offer.is_redeemable || now < new Date(offer.valid_from).getTime() || now > new Date(offer.valid_till).getTime()) {
     return NextResponse.json({ error: 'This voucher code has expired.' }, { status: 410 })
   }

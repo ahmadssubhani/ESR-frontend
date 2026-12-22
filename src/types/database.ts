@@ -14,7 +14,7 @@ export type Database = {
           location: string | null
           image_url: string | null
           registration_code: string | null
-          role: 'customer' | 'diner' | 'owner' | 'restaurant'
+          role: 'customer' | 'diner' | 'owner' | 'restaurant' | 'admin'
           restaurant_id: string | null
           status: 'active' | 'suspended'
           created_at: string
@@ -100,6 +100,11 @@ export type Database = {
           tags: string[]
           is_featured: boolean
           is_active: boolean
+          /** Set by ESR admins only; hides the restaurant from diners while true. */
+          needs_review: boolean
+          source_note: string | null
+          dedupe_key: string | null
+          geoapify_place_id: string | null
           created_at: string
           updated_at: string
         }
@@ -312,6 +317,40 @@ export type Database = {
         Update: Partial<Omit<Database['public']['Tables']['menu_items']['Row'], 'id' | 'created_at'>>
         Relationships: []
       }
+      /** Legacy claim table (6 rows); new claims are in user_coupons. Read only. */
+      claimed_vouchers: {
+        Row: {
+          id: string
+          user_id: string
+          offer_id: string
+          coupon_id: string | null
+          voucher_code: string | null
+          claimed_at: string | null
+          used_at: string | null
+          created_at: string
+          updated_at: string | null
+        }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
+      /** Bell notifications, written only by database triggers (portal hardening part 1). */
+      notifications: {
+        Row: {
+          id: string
+          user_id: string
+          type: NotificationType
+          title: string
+          body: string | null
+          href: string | null
+          restaurant_id: string | null
+          read_at: string | null
+          created_at: string
+        }
+        Insert: never
+        Update: { read_at?: string | null }
+        Relationships: []
+      }
       restaurant_images: {
         Row: {
           id: string
@@ -324,7 +363,15 @@ export type Database = {
         }
         Insert: Omit<Database['public']['Tables']['restaurant_images']['Row'], 'id' | 'created_at'> & Partial<Pick<Database['public']['Tables']['restaurant_images']['Row'], 'id' | 'created_at'>>
         Update: Partial<Omit<Database['public']['Tables']['restaurant_images']['Row'], 'id' | 'created_at'>>
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: 'restaurant_images_restaurant_id_fkey'
+            columns: ['restaurant_id']
+            isOneToOne: false
+            referencedRelation: 'restaurants'
+            referencedColumns: ['id']
+          },
+        ]
       }
       review_responses: {
         Row: {
@@ -576,3 +623,13 @@ export type ReviewWithUser = Review & {
   profiles: Pick<Profile, 'full_name' | 'image_url'> | null
   review_images: ReviewImage[]
 }
+
+export type NotificationType =
+  | 'claim_created'
+  | 'claim_verified'
+  | 'review_created'
+  | 'review_reply'
+  | 'offer_submitted'
+  | 'offer_approved'
+  | 'offer_rejected'
+  | 'offer_new'

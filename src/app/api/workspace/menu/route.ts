@@ -6,7 +6,7 @@ import { MENU_ITEM_FIELDS, parseMenuItem } from '@/lib/menu-items'
 export async function GET() {
   const auth = await requireWorkspaceApi()
   if ('response' in auth) return auth.response
-  const { data, error } = await auth.supabase
+  const { data, error } = await auth.db
     .from('menu_items')
     .select(MENU_ITEM_FIELDS)
     .eq('restaurant_id', auth.restaurantId)
@@ -21,7 +21,7 @@ export async function POST(request: NextRequest) {
   const parsed = parseMenuItem(await request.json().catch(() => null), false)
   if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
   const { item } = parsed
-  const { data, error } = await auth.supabase
+  const { data, error } = await auth.db
     .from('menu_items')
     .insert({
       restaurant_id: auth.restaurantId,

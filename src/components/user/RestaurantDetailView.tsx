@@ -3,9 +3,8 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Check, ChevronDown, Clock3, Copy, Heart, MapPin, Star, UtensilsCrossed } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, Clock3, Copy, Globe, Heart, Mail, MapPin, Phone, Star, UtensilsCrossed, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
-import { DEMO_POSTS } from '@/lib/demo-data'
 import { Avatar } from '@/components/ui/avatar'
 
 interface Offer {
@@ -42,9 +41,15 @@ interface Restaurant {
   tags?: string[] | null
   restaurant_type?: string | null
   categories: { name: string } | null
+  email?: string | null
+  average_spend?: number | null
+  amenities?: string[] | null
+  category_names?: string[] | null
+  /** Owner-uploaded photos, cover first. */
+  restaurant_images?: { id: string; image_url: string }[] | null
 }
 
-interface Review {
+export interface Review {
   id: string
   rating_overall: number | null
   comment: string | null
@@ -59,28 +64,18 @@ interface Review {
 interface Props {
   restaurant: Restaurant
   offers: Offer[]
-  demoMode: boolean
   userId: string | null
   claimedOfferIds: Set<string>
   reviewedRestaurantIds: Set<string>
   onClaimed: (offerId: string) => void
   onReviewed: (restaurantId: string) => void
-  onBack: () => void
-}
-
-function getDemoReviews(restaurantId: string): Review[] {
-  return DEMO_POSTS
-    .filter((post) => post.restaurantId === restaurantId)
-    .map((post) => ({
-      id: post.id,
-      rating_overall: post.rating,
-      comment: post.text,
-      created_at: post.id === 'demo-review-karahi'
-        ? '2026-11-17T12:00:00.000Z'
-        : post.createdAt || new Date(0).toISOString(),
-      profiles: { full_name: post.userName, image_url: post.userAvatar },
-      offers: { name: post.offerName || 'Restaurant visit' },
-    }))
+  /** In-app back (Discover); without it the link goes to /user/offers. */
+  onBack?: () => void
+  /** Server-loaded menu and reviews (public page); otherwise they are fetched. */
+  initialMenu?: MenuItem[]
+  initialReviews?: Review[]
+  /** Shown to the owner or an admin when diners cannot see this page. */
+  previewNotice?: string | null
 }
 
 function discoverImage(restaurant: Restaurant, offers: Offer[]) {
@@ -96,47 +91,7 @@ function isUuid(value: string) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
 }
 
-function hashSeed(input: string): number {
-  let hash = 0
-  for (let i = 0; i < input.length; i++) {
-    hash = (hash << 5) - hash + input.charCodeAt(i)
-    hash |= 0
-  }
-  return Math.abs(hash)
-}
-
-function getGeneratedReviews(restaurant: Restaurant): Review[] {
-  const demo = getDemoReviews(restaurant.id)
-  if (demo.length > 0) return demo
-
-  const seed = hashSeed(restaurant.id || restaurant.name)
-  const category = (restaurant.categories?.name || restaurant.restaurant_type || 'dining').toLowerCase()
-  const place = restaurant.city || restaurant.address || 'town'
-  const reviewers = ['Sana Siddiqui', 'Usman Tariq', 'Hira Ali', 'Bilal Mahmood', 'Zainab Raza', 'Omar Farooq']
-  const comments = [
-    `Visited ${restaurant.name} with family for dinner — fresh flavours, generous portions, and attentive table service.`,
-    `Really enjoyed our meal at ${restaurant.name}. Great ${category} spot in ${place} with quick service and solid value.`,
-    `Warm atmosphere and consistent quality every time we come to ${restaurant.name}. Worth booking a table early on weekends.`,
-    `Stopped by ${restaurant.name} for lunch and everything arrived piping hot. Definitely coming back again.`,
-  ]
-
-  return comments.map((comment, idx) => {
-    const ratingOptions = [4.9, 4.7, 4.5, 4.8]
-    const reviewer = reviewers[(seed + idx) % reviewers.length]
-    const daysAgo = 2 + idx * 4 + (seed % 3)
-    return {
-      id: `gen-review-${restaurant.id}-${idx}`,
-      rating_overall: ratingOptions[(seed + idx) % ratingOptions.length],
-      comment,
-      created_at: new Date(Date.now() - daysAgo * 86400000).toISOString(),
-      helpful_count: 12 - idx * 2,
-      profiles: { full_name: reviewer, image_url: null },
-      offers: { name: 'Dine-in discount' },
-    }
-  })
-}
-
-type MenuItem = {
+export type MenuItem = {
   id: string
   name: string
   description: string | null
@@ -157,13 +112,15 @@ function readableDate(value: string) {
 export default function RestaurantDetailView({
   restaurant,
   offers,
-  demoMode,
   userId,
   claimedOfferIds,
   reviewedRestaurantIds,
   onClaimed,
   onReviewed,
   onBack,
+  initialMenu,
+  initialReviews,
+  previewNotice,
 }: Props) {
   const [expandedOfferId, setExpandedOfferId] = useState<string | null>(null)
   const [panelStep, setPanelStep] = useState<'review' | 'voucher' | null>(null)
@@ -175,14 +132,12 @@ export default function RestaurantDetailView({
   const [claimError, setClaimError] = useState('')
   const [liveMessage, setLiveMessage] = useState('')
   const [copied, setCopied] = useState(false)
-  const [reviews, setReviews] = useState<Review[]>(() =>
-    demoMode ? getGeneratedReviews(restaurant) : []
-  )
+  const [reviews, setReviews] = useState<Review[]>(() => initialReviews ?? [])
   const [reviewSort, setReviewSort] = useState('recent')
   const [visibleReviewCount, setVisibleReviewCount] = useState(6)
   const [reviewSortAnnouncement, setReviewSortAnnouncement] = useState('')
   const [reviewsError, setReviewsError] = useState('')
-  const [menuItems, setMenuItems] = useState<MenuItem[]>([])
+  const [menuItems, setMenuItems] = useState<MenuItem[]>(() => initialMenu ?? [])
   const [isFollowing, setIsFollowing] = useState(false)
   const [followRecordId, setFollowRecordId] = useState<string | null>(isUuid(restaurant.id) ? restaurant.id : null)
   const [isLoadingFollow, setIsLoadingFollow] = useState(false)
@@ -204,17 +159,19 @@ export default function RestaurantDetailView({
   }
   const locationText = locationParts.filter(Boolean).join(', ')
   const image = discoverImage(restaurant, offers)
-  const isKarachiDemo = restaurant.id === 'demo-karachi-karahi'
-  const phone = restaurant.phone_number || (isKarachiDemo ? '+92 300 1234567' : '')
+  const phone = restaurant.phone_number || ''
   const hours = restaurant.opening_hours || ''
-  const tags = restaurant.tags ?? []
+  const amenities = restaurant.amenities ?? []
+  const halal = [...amenities, ...(restaurant.tags ?? [])].some((item) => item.toLowerCase() === 'halal')
+  const gallery = (restaurant.restaurant_images ?? []).filter((photo) => photo.image_url !== image)
+  const website = restaurant.website && /^https?:\/\//i.test(restaurant.website) ? restaurant.website : null
 
   useEffect(() => {
     headingRef.current?.focus()
   }, [restaurant.id])
 
   useEffect(() => {
-    if (demoMode || !userId) return
+    if (!userId) return
     let active = true
     fetch(`/api/restaurants/${encodeURIComponent(restaurant.id)}/follow`)
       .then(async (response) => {
@@ -234,7 +191,7 @@ export default function RestaurantDetailView({
     return () => {
       active = false
     }
-  }, [demoMode, restaurant.id, userId])
+  }, [restaurant.id, userId])
 
   useEffect(() => {
     if (!expandedOfferId) return
@@ -242,7 +199,7 @@ export default function RestaurantDetailView({
   }, [expandedOfferId, panelStep])
 
   useEffect(() => {
-    if (demoMode || !isUuid(restaurant.id)) return
+    if (initialMenu || !isUuid(restaurant.id)) return
     let active = true
     fetch(`/api/restaurants/${encodeURIComponent(restaurant.id)}/menu`)
       .then((response) => (response.ok ? response.json() : []))
@@ -253,7 +210,7 @@ export default function RestaurantDetailView({
     return () => {
       active = false
     }
-  }, [demoMode, restaurant.id])
+  }, [initialMenu, restaurant.id])
 
   const menuByCategory = useMemo(() => {
     const groups = new Map<string, MenuItem[]>()
@@ -265,7 +222,7 @@ export default function RestaurantDetailView({
   }, [menuItems])
 
   useEffect(() => {
-    if (demoMode || !isUuid(restaurant.id)) {
+    if (initialReviews || !isUuid(restaurant.id)) {
       return
     }
 
@@ -291,7 +248,7 @@ export default function RestaurantDetailView({
     return () => {
       active = false
     }
-  }, [demoMode, restaurant.id])
+  }, [initialReviews, restaurant.id])
 
   const sortedReviews = useMemo(() => {
     const sorted = [...reviews]
@@ -301,12 +258,10 @@ export default function RestaurantDetailView({
     return sorted.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
   }, [reviewSort, reviews])
 
-  const reviewCount = demoMode && isKarachiDemo ? 9 : reviews.length
-  const averageRating = demoMode && isKarachiDemo
-    ? '4.5'
-    : reviews.length
-      ? (reviews.reduce((sum, review) => sum + (review.rating_overall || 0), 0) / reviews.length).toFixed(1)
-      : '—'
+  const reviewCount = reviews.length
+  const averageRating = reviews.length
+    ? (reviews.reduce((sum, review) => sum + (review.rating_overall || 0), 0) / reviews.length).toFixed(1)
+    : '—'
   const sortLabels: Record<string, string> = {
     recent: 'Most recent',
     highest: 'Highest rated',
@@ -398,21 +353,6 @@ export default function RestaurantDetailView({
     setLiveMessage('')
     setCopied(false)
 
-    if (!isUuid(offer.id)) {
-      if (claimedOfferIds.has(offer.id) || reviewedRestaurantIds.has(restaurantKey)) {
-        const codeNum = String(100000 + (hashSeed(offer.id) % 900000))
-        setPanelStep('voucher')
-        setVoucherCode(`ESR-${codeNum}`)
-        onClaimed(offer.id)
-        setLiveMessage('Your voucher is ready.')
-      } else {
-        setReviewRating(5)
-        setReviewText('')
-        setPanelStep('review')
-      }
-      return
-    }
-
     if (!userId) {
       window.location.assign('/auth/login')
       return
@@ -432,25 +372,6 @@ export default function RestaurantDetailView({
     event.preventDefault()
     if (!reviewText.trim()) {
       setClaimError('Write a short review before unlocking your voucher.')
-      return
-    }
-    if (!isUuid(offer.id)) {
-      const created: Review = {
-        id: `local-review-${Date.now()}`,
-        rating_overall: reviewRating,
-        comment: reviewText.trim(),
-        created_at: new Date().toISOString(),
-        helpful_count: 0,
-        profiles: { full_name: 'You', image_url: null },
-        offers: { name: offer.name },
-      }
-      setReviews((prev) => [created, ...prev])
-      onReviewed(restaurantKey)
-      onClaimed(offer.id)
-      const codeNum = String(100000 + (hashSeed(offer.id) % 900000))
-      setVoucherCode(`ESR-${codeNum}`)
-      setPanelStep('voucher')
-      setLiveMessage('Review submitted. Your voucher is ready.')
       return
     }
     setIsSubmittingReview(true)
@@ -506,14 +427,19 @@ export default function RestaurantDetailView({
 
   return (
     <main className="esr-restaurant-detail mx-auto max-w-[1140px] space-y-12 px-4 py-8 sm:px-6 lg:py-12">
-      <Link href="/user/offers" onClick={(event) => { event.preventDefault(); onBack() }} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-[var(--plum)] hover:text-[var(--crimson)]">
+      {previewNotice && (
+        <p role="note" className="rounded-xl border border-[var(--border)] bg-[var(--surface-soft)] px-4 py-3 text-sm font-semibold text-[var(--plum)]">
+          Preview: {previewNotice}
+        </p>
+      )}
+      <Link href="/user/offers" onClick={(event) => { if (onBack) { event.preventDefault(); onBack() } }} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-[var(--plum)] hover:text-[var(--crimson)]">
         <ArrowLeft aria-hidden="true" size={18} />
         Back to restaurants
       </Link>
 
       <section className="grid items-center gap-8 lg:grid-cols-[1fr_380px] lg:gap-16" aria-labelledby="restaurant-title">
         <div className="order-2 space-y-5 lg:order-1">
-          <p className="esr-eyebrow">{[city, category].filter(Boolean).join(' · ')}{tags.includes('Halal') ? ' · HALAL DINING' : ''}</p>
+          <p className="esr-eyebrow">{[city, category].filter(Boolean).join(' · ')}{halal ? ' · HALAL DINING' : ''}</p>
           <h1 id="restaurant-title" ref={headingRef} tabIndex={-1} className="esr-serif max-w-2xl text-4xl font-normal leading-tight focus-visible:outline-offset-4 sm:text-5xl">
             {restaurant.name}
           </h1>
@@ -527,9 +453,19 @@ export default function RestaurantDetailView({
                 <span>{locationText}</span>
               </li>
             )}
-            {phone && <li className="flex items-center gap-2"><span aria-hidden="true">☎</span><a className="underline underline-offset-2" href={`tel:${phone.replace(/[^\d+]/g, '')}`}>{phone}</a></li>}
-            {(hours || offers[0]) && (
-              <li className="flex items-center gap-2"><Clock3 aria-hidden="true" className="text-[var(--crimson)]" size={18} />{hours ? `Hours: ${hours}` : ''}{hours && offers[0] ? ' · ' : ''}{offers[0] ? `PKR ${offers[0].discounted_price.toLocaleString()} per person` : ''}</li>
+            {phone && <li className="flex items-center gap-2"><Phone aria-hidden="true" className="shrink-0 text-[var(--crimson)]" size={18} /><a className="underline underline-offset-2" href={`tel:${phone.replace(/[^\d+]/g, '')}`}>{phone}</a></li>}
+            {hours && <li className="flex items-center gap-2"><Clock3 aria-hidden="true" className="shrink-0 text-[var(--crimson)]" size={18} />Hours: {hours}</li>}
+            {restaurant.average_spend != null && restaurant.average_spend > 0 && (
+              <li className="flex items-center gap-2"><Wallet aria-hidden="true" className="shrink-0 text-[var(--crimson)]" size={18} />About {formatPkr(restaurant.average_spend)} per person</li>
+            )}
+            {restaurant.email && <li className="flex items-center gap-2"><Mail aria-hidden="true" className="shrink-0 text-[var(--crimson)]" size={18} /><a className="underline underline-offset-2" href={`mailto:${restaurant.email}`}>{restaurant.email}</a></li>}
+            {website && (
+              <li className="flex items-center gap-2">
+                <Globe aria-hidden="true" className="shrink-0 text-[var(--crimson)]" size={18} />
+                <a className="underline underline-offset-2" href={website} target="_blank" rel="noopener noreferrer">
+                  {website.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '')}<span className="sr-only"> (opens in new tab)</span>
+                </a>
+              </li>
             )}
           </ul>
           <button type="button" aria-pressed={isFollowing} onClick={() => void toggleRestaurantFollow()} disabled={isLoadingFollow} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--border)] bg-white px-4 py-2 text-sm font-medium text-[var(--plum)] transition-colors hover:bg-[var(--surface-muted)]">
@@ -550,10 +486,22 @@ export default function RestaurantDetailView({
         </div>
       </section>
 
+      {gallery.length > 0 && (
+        <section aria-label={`Photos of ${restaurant.name}`}>
+          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {gallery.map((photo, index) => (
+              <li key={photo.id} className="relative aspect-[4/3] overflow-hidden rounded-[16px] bg-[var(--surface-muted)]">
+                <Image src={photo.image_url} alt={`${restaurant.name}, photo ${index + 2}`} fill sizes="(max-width: 640px) 50vw, 25vw" unoptimized className="object-cover" />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section className="flex flex-col gap-4 border-y border-[var(--border)] py-5 sm:flex-row sm:items-center sm:justify-between" aria-label="Restaurant amenities and location">
-        {tags.length > 0 && (
-          <ul className="flex flex-wrap gap-2">
-            {tags.map((tag) => <li key={tag} className="rounded-full border border-[var(--border)] bg-white px-3 py-2 text-sm text-[var(--plum)]">{tag}</li>)}
+        {amenities.length > 0 && (
+          <ul className="flex flex-wrap gap-2" aria-label="Amenities">
+            {amenities.map((amenity) => <li key={amenity} className="rounded-full border border-[var(--border)] bg-white px-3 py-2 text-sm text-[var(--plum)]">{amenity}</li>)}
           </ul>
         )}
         <p className="flex flex-wrap items-center gap-2 text-sm text-[var(--muted)]">
@@ -581,7 +529,7 @@ export default function RestaurantDetailView({
               const isOpen = expandedOfferId === offer.id
               const panelId = `voucher-panel-${offer.id}`
               const percent = offer.original_price > 0 ? Math.ceil(100 - (offer.discounted_price / offer.original_price) * 100) : 0
-              const defaultTitle = restaurant.id === 'demo-karachi-karahi' ? 'Karahi night, sorted' : offer.name
+              const defaultTitle = offer.name
               return (
                 <article key={offer.id} className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-5 sm:p-6">
                   <div className="grid gap-5 lg:grid-cols-[1fr_auto] lg:items-center">
@@ -654,7 +602,6 @@ export default function RestaurantDetailView({
                             </button>
                           </div>
                         ) : isClaiming ? <p className="text-sm text-[var(--muted)]">Preparing your voucher…</p> : null}
-                        {demoMode && <p className="text-sm leading-6 text-[var(--muted)]">Dine-in only. Present your active ESR voucher before payment. Not combinable with other offers.</p>}
                       </div>
                     )}
                     {claimError && <p className="mt-3 text-sm font-semibold text-[var(--crimson)]">{claimError}</p>}

@@ -118,7 +118,7 @@ export async function loadRestaurantSearchRows<T>(
   const batches: string[][] = []
   for (let i = 0; i < ids.length; i += ID_BATCH_SIZE) batches.push(ids.slice(i, i + ID_BATCH_SIZE))
   const results = await Promise.all(batches.map((batch) =>
-    supabase.from('restaurants').select(select).eq('is_active', true).in('id', batch)
+    supabase.from('restaurants').select(select).eq('is_active', true).or('needs_review.is.null,needs_review.eq.false').in('id', batch)
   ))
   const failed = results.find((result) => result.error)
   if (failed?.error) return { rows: [], error: failed.error.message }

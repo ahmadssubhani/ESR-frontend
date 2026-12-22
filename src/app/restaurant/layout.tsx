@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import WorkspaceSidebar from '@/components/workspace/WorkspaceSidebar'
+import { isWorkspaceRole } from '@/lib/workspace-roles'
 
 export default async function RestaurantLayout({ children }: { children: React.ReactNode }) {
   const supabase = await createClient()
@@ -12,7 +13,7 @@ export default async function RestaurantLayout({ children }: { children: React.R
     .select('role, restaurant_id, status')
     .eq('id', user.id)
     .single()
-  if (!profile || !['restaurant', 'owner'].includes(profile.role) || !profile.restaurant_id) {
+  if (!profile || !isWorkspaceRole(profile.role) || !profile.restaurant_id) {
     redirect('/auth/login?role=restaurant')
   }
   if (profile.status === 'suspended') redirect('/auth/login?role=restaurant&error=suspended')

@@ -847,7 +847,6 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
         key={selectedRestaurant.id}
         restaurant={selectedRestaurant}
         offers={restaurantOffers}
-        demoMode={demoMode}
         userId={userId}
         claimedOfferIds={claimedOfferIds}
         reviewedRestaurantIds={reviewedRestaurantIds}
