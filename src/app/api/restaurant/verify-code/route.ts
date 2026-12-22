@@ -36,6 +36,10 @@ export async function POST(request: NextRequest) {
     .from('user_coupons')
     .select('id, status, voucher_code, used_at, discount_percent, minimum_bill, maximum_saving, expires_at, offers!inner(restaurant_id, approval_state, valid_till, discount_percent, minimum_bill, maximum_saving, original_price, discounted_price)')
     .eq('voucher_code', normalizedCode)
+    // Short codes (ESR-12345) can repeat over the months, so only this restaurant's newest claim counts.
+    .eq('restaurant_id', restaurantId)
+    .order('used_at', { ascending: false })
+    .limit(1)
     .maybeSingle()
   if (claimError) {
     console.error('Voucher lookup failed:', claimError.message)

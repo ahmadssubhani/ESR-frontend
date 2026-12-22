@@ -1,8 +1,7 @@
 import { NextRequest } from 'next/server'
 import { jsonApi } from '@/lib/api/cors'
-import { createAdminClient, createClient, getApiUser } from '@/lib/supabase/server'
-
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+import { createClient, createServiceClient, getApiUser } from '@/lib/supabase/server'
+import { importExternalRestaurant, UUID_PATTERN } from '@/lib/discounts-server'
 
 async function getFollowContext(request: NextRequest, restaurantId: string) {
   if (!UUID_PATTERN.test(restaurantId)) {
@@ -57,37 +56,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (typeof body?.name !== 'string' || !body.name.trim()) {
       return jsonApi(request, { error: 'Restaurant details are required to save this place.' }, { status: 400 })
     }
-    const admin = await createAdminClient()
-    const restaurantValues = {
-      fsq_place_id: id,
-      name: body.name.trim(),
-      address: typeof body.address === 'string' ? body.address : null,
-      city: typeof body.city === 'string' ? body.city : null,
-      area: typeof body.area === 'string' ? body.area : '',
-      lat: typeof body.lat === 'number' ? body.lat : null,
-      lng: typeof body.lng === 'number' ? body.lng : null,
-      category_names: typeof body.category === 'string' ? [body.category] : [],
-      is_active: true,
-      source: 'foursquare',
-    }
-    const { data: fsqMatch, error: lookupError } = await admin.from('restaurants').select('id').eq('fsq_place_id', id).maybeSingle()
-    if (lookupError) return jsonApi(request, { error: lookupError.message }, { status: 500 })
-    let restaurantId = fsqMatch?.id
-    if (!restaurantId) {
-      let nameMatchQuery = admin.from('restaurants').select('id').eq('name', restaurantValues.name).eq('area', restaurantValues.area)
-      nameMatchQuery = restaurantValues.city ? nameMatchQuery.eq('city', restaurantValues.city) : nameMatchQuery.is('city', null)
-      const { data: nameMatch, error: nameLookupError } = await nameMatchQuery.maybeSingle()
-      if (nameLookupError) return jsonApi(request, { error: nameLookupError.message }, { status: 500 })
-      if (nameMatch) {
-        const { data, error } = await admin.from('restaurants').update(restaurantValues).eq('id', nameMatch.id).select('id').single()
-        if (error || !data) return jsonApi(request, { error: error?.message || 'Could not save this restaurant.' }, { status: 500 })
-        restaurantId = data.id
-      } else {
-        const { data, error } = await admin.from('restaurants').insert(restaurantValues).select('id').single()
-        if (error || !data) return jsonApi(request, { error: error?.message || 'Could not save this restaurant.' }, { status: 500 })
-        restaurantId = data.id
-      }
-    }
+    const imported = await importExternalRestaurant(createServiceClient(), id, body)
+    if ('error' in imported) return jsonApi(request, { error: imported.error }, { status: imported.status })
+    const restaurantId = imported.id
     const { error } = await supabase.from('restaurant_follows').upsert({
       user_id: user.id,
       restaurant_id: restaurantId,

@@ -331,7 +331,7 @@ export const openApiDocument = {
             properties: {
               id: { type: 'string' },
               offer_id: { type: 'string' },
-              voucher_code: { type: 'string', example: 'ESR-48392010' },
+              voucher_code: { type: 'string', example: 'ESR-14430' },
               status: { type: 'string', enum: ['issued', 'verified', 'expired'] },
               bill_amount: { type: 'number', nullable: true },
               saving_amount: { type: 'number', nullable: true },
@@ -547,23 +547,55 @@ export const openApiDocument = {
 
     // ---------------------------------------------------------------- Vouchers
     '/api/coupons/claim': {
-      post: {
-        tags: ['Vouchers'], summary: 'Claim a voucher code for an offer', security: bearer,
-        description: 'Customer accounts only. Returns a code like `ESR-48392010` to show at the restaurant. Claiming the same offer again within 24 hours returns the same code (`already_claimed: true`). Limit: 5 claims per 24 hours.',
-        requestBody: body({ type: 'object', required: ['offer_id'], properties: { offer_id: { type: 'string', format: 'uuid' } } }),
+      get: {
+        tags: ['Vouchers'], summary: 'Discount rules and my coupon status at a restaurant', security: publicAccess,
+        description: 'Without a token: the discount rules only. With a customer token: also an unused coupon that is still valid at this restaurant (`active`) and when the next coupon can be had (`next_available_at`, null if now).',
+        parameters: [queryParam('restaurant_id', 'Restaurant UUID, or the Discover place id for a place not saved yet')],
         responses: {
-          '200': ok('Voucher', {
+          '200': ok('Status', {
+            type: 'object',
+            properties: {
+              rules: { type: 'object', properties: { min_percent: { type: 'number', example: 5 }, max_percent: { type: 'number', example: 25 }, coupon_minutes: { type: 'integer', example: 60 }, cooldown_hours: { type: 'integer', example: 24 } } },
+              signed_in: { type: 'boolean' },
+              active: { type: 'object', nullable: true, additionalProperties: true },
+              next_available_at: { type: 'string', format: 'date-time', nullable: true },
+            },
+          }),
+        },
+      },
+      post: {
+        tags: ['Vouchers'], summary: 'Avail discount: review the visit, get a coupon', security: bearer,
+        description: 'Customer accounts only. Every coupon needs a new review (1–5 stars and at least 10 characters), which is published on the restaurant page. If the restaurant has its own approved offer, send its `offer_id` (required when it has more than one); the coupon keeps that offer\'s terms until the offer ends. Otherwise the ESR default discount applies: a random percentage off the total bill (5–25% by default) valid for 60 minutes. One coupon per restaurant every 24 hours (from when it is issued), at most 5 a day. For a Discover place that is not saved yet, send its place id as `restaurant_id` plus `place`.',
+        requestBody: body({
+          type: 'object',
+          required: ['restaurant_id', 'review'],
+          properties: {
+            restaurant_id: { type: 'string' },
+            offer_id: { type: 'string', format: 'uuid', nullable: true },
+            review: { type: 'object', required: ['rating_overall', 'comment'], properties: { rating_overall: { type: 'integer', minimum: 1, maximum: 5 }, comment: { type: 'string', minLength: 10, maxLength: 2000 } } },
+            place: { type: 'object', description: 'Only for Discover places not saved yet', properties: { name: { type: 'string' }, address: { type: 'string' }, city: { type: 'string' }, area: { type: 'string' }, lat: { type: 'number' }, lng: { type: 'number' }, category: { type: 'string' } } },
+          },
+        }),
+        responses: {
+          '201': ok('Coupon', {
             type: 'object',
             properties: {
               claimed: { type: 'boolean' },
-              already_claimed: { type: 'boolean' },
-              voucher_code: { type: 'string', example: 'ESR-48392010' },
-              claimed_at: { type: 'string', format: 'date-time' },
+              voucher_code: { type: 'string', example: 'ESR-14430' },
+              discount_percent: { type: 'number', example: 18 },
+              minimum_bill: { type: 'number', nullable: true },
+              maximum_saving: { type: 'number', nullable: true },
+              expires_at: { type: 'string', format: 'date-time' },
+              is_default: { type: 'boolean', description: 'true for the ESR default discount' },
+              restaurant_id: { type: 'string', format: 'uuid' },
+              next_available_at: { type: 'string', format: 'date-time' },
+              review: { type: 'object', additionalProperties: true },
               message: { type: 'string' },
             },
           }),
           ...E400, ...E401, ...E403, ...E404,
-          '422': fail('Offer not claimable (paused, expired, bumper) or daily limit reached'),
+          '409': fail('The restaurant has several offers: send offer_id'),
+          '429': fail('Coupon or review at this restaurant in the last 24 hours (see next_available_at), or 5 coupons today'),
         },
       },
     },
@@ -785,7 +817,7 @@ export const openApiDocument = {
         description: 'Restaurant staff enter the code the diner shows and the bill before discount. The saving is calculated from the offer (percent, minimum bill, cap) and the code is marked as used.',
         requestBody: body({
           type: 'object', required: ['code', 'bill_amount'],
-          properties: { code: { type: 'string', example: 'ESR-48392010' }, bill_amount: { type: 'number', minimum: 0, description: 'PKR, before discount' } },
+          properties: { code: { type: 'string', example: 'ESR-14430' }, bill_amount: { type: 'number', minimum: 0, description: 'PKR, before discount' } },
         }),
         responses: {
           '200': ok('Discount applied', { type: 'object', properties: { saving_amount: { type: 'number', description: 'PKR' } } }),

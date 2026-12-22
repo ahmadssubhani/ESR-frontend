@@ -47,6 +47,7 @@ type OfferRow = {
   description: string | null
   original_price: number | string
   discounted_price: number | string
+  discount_percent: number | string | null
   image_url: string | null
   valid_from: string
   valid_till: string
@@ -55,6 +56,7 @@ type OfferRow = {
   approval_status: boolean
   is_redeemable: boolean
   is_bumper: boolean
+  is_esr_default: boolean
   status: 'active' | 'paused'
   created_at: string
   updated_at: string
@@ -132,6 +134,7 @@ function pickActiveOffer(offers: OfferRow[] | null): ActiveOffer | null {
     .filter(
       (o) =>
         o.approval_status &&
+        !o.is_esr_default &&
         o.is_redeemable &&
         !o.is_bumper &&
         o.status === 'active' &&
@@ -147,7 +150,7 @@ function pickActiveOffer(offers: OfferRow[] | null): ActiveOffer | null {
         description: o.description,
         original_price: original,
         discounted_price: discounted,
-        discount_pct: original > 0 ? Math.round(100 - (discounted / original) * 100) : 0,
+        discount_pct: o.discount_percent != null ? Math.round(Number(o.discount_percent)) : original > 0 ? Math.round(100 - (discounted / original) * 100) : 0,
         image_url: o.image_url,
         valid_from: o.valid_from,
         valid_till: o.valid_till,
@@ -174,7 +177,7 @@ async function loadCatalog(
     let query = supabase
       .from('restaurants')
       .select(
-        'id, name, address, city, area, category_names, lat, lng, geoapify_place_id, cover_url, tags, offers(id, name, description, original_price, discounted_price, image_url, valid_from, valid_till, minimum_bill, maximum_saving, approval_status, is_redeemable, is_bumper, status, created_at, updated_at)'
+        'id, name, address, city, area, category_names, lat, lng, geoapify_place_id, cover_url, tags, offers(id, name, description, original_price, discounted_price, discount_percent, image_url, valid_from, valid_till, minimum_bill, maximum_saving, approval_status, is_redeemable, is_bumper, is_esr_default, status, created_at, updated_at)'
       )
       .eq('is_active', true)
       .or('needs_review.is.null,needs_review.eq.false')
@@ -334,7 +337,7 @@ export async function GET(request: NextRequest) {
   }
 
   const catalogPromise = q
-    ? loadRestaurantSearchRows<CatalogRow>(createServiceClient(), 'id, name, address, city, area, category_names, lat, lng, geoapify_place_id, cover_url, tags, offers(id, name, description, original_price, discounted_price, image_url, valid_from, valid_till, minimum_bill, maximum_saving, approval_status, is_redeemable, is_bumper, status, created_at, updated_at)', {
+    ? loadRestaurantSearchRows<CatalogRow>(createServiceClient(), 'id, name, address, city, area, category_names, lat, lng, geoapify_place_id, cover_url, tags, offers(id, name, description, original_price, discounted_price, discount_percent, image_url, valid_from, valid_till, minimum_bill, maximum_saving, approval_status, is_redeemable, is_bumper, is_esr_default, status, created_at, updated_at)', {
         query: normalizeRestaurantQuery(q), city: hasCoords ? null : cityName, lat: hasCoords ? centre.lat : citySlug ? centre.lat : null,
         lng: hasCoords ? centre.lng : citySlug ? centre.lng : null, radiusM: hasCoords ? radiusM : null, limit: 500,
       }).then(({ rows, error }) => {

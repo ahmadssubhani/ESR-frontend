@@ -3,9 +3,10 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Check, ChevronDown, Clock3, Copy, Globe, Heart, Mail, MapPin, Phone, Star, UtensilsCrossed, Wallet } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Clock3, Globe, Heart, Mail, MapPin, Phone, UtensilsCrossed, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
 import { Avatar } from '@/components/ui/avatar'
+import RestaurantDiscounts from '@/components/user/RestaurantDiscounts'
 
 interface Offer {
   id: string
@@ -14,6 +15,7 @@ interface Offer {
   description: string | null
   original_price: number
   discounted_price: number
+  discount_percent?: number | null
   minimum_bill?: number | null
   maximum_saving?: number | null
   image_url: string | null
@@ -65,10 +67,6 @@ interface Props {
   restaurant: Restaurant
   offers: Offer[]
   userId: string | null
-  claimedOfferIds: Set<string>
-  reviewedRestaurantIds: Set<string>
-  onClaimed: (offerId: string) => void
-  onReviewed: (restaurantId: string) => void
   /** In-app back (Discover); without it the link goes to /user/offers. */
   onBack?: () => void
   /** Server-loaded menu and reviews (public page); otherwise they are fetched. */
@@ -104,34 +102,15 @@ function formatPkr(value: number) {
   return `PKR ${Number(value).toLocaleString('en-PK')}`
 }
 
-function readableDate(value: string) {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value.slice(0, 10) : date.toISOString().slice(0, 10)
-}
-
 export default function RestaurantDetailView({
   restaurant,
   offers,
   userId,
-  claimedOfferIds,
-  reviewedRestaurantIds,
-  onClaimed,
-  onReviewed,
   onBack,
   initialMenu,
   initialReviews,
   previewNotice,
 }: Props) {
-  const [expandedOfferId, setExpandedOfferId] = useState<string | null>(null)
-  const [panelStep, setPanelStep] = useState<'review' | 'voucher' | null>(null)
-  const [reviewRating, setReviewRating] = useState(5)
-  const [reviewText, setReviewText] = useState('')
-  const [voucherCode, setVoucherCode] = useState('')
-  const [isSubmittingReview, setIsSubmittingReview] = useState(false)
-  const [isClaiming, setIsClaiming] = useState(false)
-  const [claimError, setClaimError] = useState('')
-  const [liveMessage, setLiveMessage] = useState('')
-  const [copied, setCopied] = useState(false)
   const [reviews, setReviews] = useState<Review[]>(() => initialReviews ?? [])
   const [reviewSort, setReviewSort] = useState('recent')
   const [visibleReviewCount, setVisibleReviewCount] = useState(6)
@@ -143,7 +122,6 @@ export default function RestaurantDetailView({
   const [isLoadingFollow, setIsLoadingFollow] = useState(false)
   const [followError, setFollowError] = useState('')
   const headingRef = useRef<HTMLHeadingElement>(null)
-  const panelRefs = useRef(new Map<string, HTMLDivElement>())
   const restaurantKey = restaurant.id
   const category = restaurant.categories?.name || restaurant.restaurant_type || ''
   const city = restaurant.city || ''
@@ -192,11 +170,6 @@ export default function RestaurantDetailView({
       active = false
     }
   }, [restaurant.id, userId])
-
-  useEffect(() => {
-    if (!expandedOfferId) return
-    panelRefs.current.get(expandedOfferId)?.focus()
-  }, [expandedOfferId, panelStep])
 
   useEffect(() => {
     if (initialMenu || !isUuid(restaurant.id)) return
@@ -308,119 +281,6 @@ export default function RestaurantDetailView({
     }
   }
 
-  async function claimVoucher(offer: Offer) {
-    setIsClaiming(true)
-    setClaimError('')
-    try {
-      const response = await fetch('/api/coupons/claim', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ offer_id: offer.id }),
-      })
-      const data = await response.json()
-      if (response.status === 401) {
-        window.location.assign('/auth/login')
-        return
-      }
-      if (!response.ok || !data.voucher_code) {
-        const message = data.error || data.message || 'Could not claim this voucher.'
-        setClaimError(message)
-        setLiveMessage(message)
-        return
-      }
-      setVoucherCode(data.voucher_code as string)
-      onClaimed(offer.id)
-      setLiveMessage(data.already_claimed ? 'Your claimed voucher is ready.' : 'Voucher claimed successfully.')
-    } catch (error) {
-      console.error('Could not claim voucher:', error)
-      setClaimError('Could not claim this voucher. Please try again.')
-      setLiveMessage('Could not claim this voucher. Please try again.')
-    } finally {
-      setIsClaiming(false)
-    }
-  }
-
-  async function openVoucherPanel(offer: Offer) {
-    if (expandedOfferId === offer.id) {
-      setExpandedOfferId(null)
-      setPanelStep(null)
-      setLiveMessage('')
-      return
-    }
-    setExpandedOfferId(offer.id)
-    setVoucherCode('')
-    setClaimError('')
-    setLiveMessage('')
-    setCopied(false)
-
-    if (!userId) {
-      window.location.assign('/auth/login')
-      return
-    }
-
-    if (claimedOfferIds.has(offer.id) || reviewedRestaurantIds.has(restaurantKey)) {
-      setPanelStep('voucher')
-      await claimVoucher(offer)
-    } else {
-      setReviewRating(5)
-      setReviewText('')
-      setPanelStep('review')
-    }
-  }
-
-  async function submitReview(event: React.FormEvent<HTMLFormElement>, offer: Offer) {
-    event.preventDefault()
-    if (!reviewText.trim()) {
-      setClaimError('Write a short review before unlocking your voucher.')
-      return
-    }
-    setIsSubmittingReview(true)
-    setClaimError('')
-    try {
-      const response = await fetch('/api/reviews', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          restaurant_id: restaurantKey,
-          offer_id: offer.id,
-          comment: reviewText.trim(),
-          rating_overall: reviewRating,
-          rating_taste: reviewRating,
-          rating_ambiance: reviewRating,
-          rating_quality: reviewRating,
-          rating_money_value: reviewRating,
-        }),
-      })
-      const data = await response.json().catch(() => ({}))
-      if (response.status === 401) {
-        window.location.assign('/auth/login')
-        return
-      }
-      if (!response.ok) throw new Error(data.error || 'Could not save your review.')
-      onReviewed(restaurantKey)
-      setPanelStep('voucher')
-      setLiveMessage('Review submitted. Your voucher is being prepared.')
-      await claimVoucher(offer)
-    } catch (error) {
-      console.error('Could not submit review:', error)
-      setClaimError(error instanceof Error ? error.message : 'Could not save your review.')
-    } finally {
-      setIsSubmittingReview(false)
-    }
-  }
-
-  async function copyVoucherCode() {
-    if (!voucherCode) return
-    try {
-      await navigator.clipboard.writeText(voucherCode)
-      setCopied(true)
-      setLiveMessage('Voucher code copied.')
-    } catch (error) {
-      console.error('Could not copy voucher code:', error)
-      setClaimError('Could not copy the voucher code. Select and copy it instead.')
-    }
-  }
-
   const mapUrl = restaurant.lat != null && restaurant.lng != null
     ? `https://www.google.com/maps/search/?api=1&query=${restaurant.lat},${restaurant.lng}`
     : null
@@ -517,103 +377,23 @@ export default function RestaurantDetailView({
         </p>
       </section>
 
-      <section className="space-y-5" aria-label="Restaurant offers">
-        {offers.length ? (
-          <>
-            <div>
-              <p className="esr-eyebrow">A little extra value</p>
-              <h2 id="restaurant-offers-title" className="esr-serif mt-2 text-3xl font-normal sm:text-4xl">Offers at this restaurant</h2>
-            </div>
-            <div className="space-y-4">
-            {offers.map((offer) => {
-              const isOpen = expandedOfferId === offer.id
-              const panelId = `voucher-panel-${offer.id}`
-              const percent = offer.original_price > 0 ? Math.ceil(100 - (offer.discounted_price / offer.original_price) * 100) : 0
-              const defaultTitle = offer.name
-              return (
-                <article key={offer.id} className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-5 sm:p-6">
-                  <div className="grid gap-5 lg:grid-cols-[1fr_auto] lg:items-center">
-                    <div className="space-y-2">
-                      <p className="esr-eyebrow">{percent}% off</p>
-                      <h3 className="esr-serif text-2xl font-normal">{defaultTitle}</h3>
-                      {(offer.minimum_bill != null || offer.maximum_saving != null) && (
-                        <p className="text-sm leading-6 text-[var(--muted)]">
-                          {offer.minimum_bill != null && `Minimum bill PKR ${offer.minimum_bill.toLocaleString()}`}
-                          {offer.minimum_bill != null && offer.maximum_saving != null && ' · '}
-                          {offer.maximum_saving != null && `Maximum saving PKR ${offer.maximum_saving.toLocaleString()}`}
-                        </p>
-                      )}
-                      <p className="text-sm leading-6 text-[var(--muted)]">Valid {readableDate(offer.valid_from)} to {readableDate(offer.valid_till)}</p>
-                      {offer.description && <p className="text-sm leading-6 text-[var(--muted)]">{offer.description}</p>}
-                    </div>
-                    <button
-                      type="button"
-                      aria-expanded={isOpen}
-                      aria-controls={panelId}
-                      onClick={() => void openVoucherPanel(offer)}
-                      className="esr-primary-button inline-flex min-h-11 items-center justify-center rounded-xl px-5 py-3 text-sm transition-colors"
-                    >
-                      {claimedOfferIds.has(offer.id) ? 'View voucher →' : 'Avail discount →'}
-                    </button>
-                  </div>
-
-                  <div
-                    id={panelId}
-                    hidden={!isOpen}
-                    ref={(element) => {
-                      if (element) panelRefs.current.set(offer.id, element)
-                      else panelRefs.current.delete(offer.id)
-                    }}
-                    tabIndex={-1}
-                    className="mt-5 rounded-xl border border-[var(--border)] bg-white p-4 outline-none focus-visible:ring-2 focus-visible:ring-[var(--crimson)] sm:p-6"
-                  >
-                    {panelStep === 'review' && (
-                      <form onSubmit={(event) => void submitReview(event, offer)} className="space-y-4">
-                        <div>
-                          <h4 className="esr-serif text-xl">A quick note about your visit</h4>
-                          <p className="mt-1 text-sm text-[var(--muted)]">Share a rating and short review to unlock this voucher.</p>
-                        </div>
-                        <fieldset>
-                          <legend className="mb-2 text-sm font-semibold text-[var(--plum)]">Rate your experience</legend>
-                          <div className="flex flex-wrap gap-1" role="group" aria-label="Rate your experience">
-                            {[1, 2, 3, 4, 5].map((rating) => (
-                              <button key={rating} type="button" aria-label={`${rating} ${rating === 1 ? 'star' : 'stars'}`} aria-pressed={reviewRating === rating} onClick={() => setReviewRating(rating)} className="inline-flex h-11 w-11 items-center justify-center rounded-lg focus-visible:ring-2 focus-visible:ring-[var(--crimson)]">
-                                <Star aria-hidden="true" className={rating <= reviewRating ? 'fill-[var(--crimson)] text-[var(--crimson)]' : 'text-[var(--muted)]'} size={22} />
-                              </button>
-                            ))}
-                          </div>
-                        </fieldset>
-                        <label htmlFor={`review-${offer.id}`} className="block text-sm font-semibold text-[var(--plum)]">Your review</label>
-                        <textarea id={`review-${offer.id}`} required value={reviewText} onChange={(event) => setReviewText(event.target.value)} rows={3} placeholder="How was the food, service, or atmosphere?" className="w-full rounded-xl border border-[var(--border)] bg-white p-3 text-base text-[var(--foreground)] placeholder:text-[var(--muted)] focus-visible:ring-2 focus-visible:ring-[var(--crimson)]" />
-                        <button type="submit" disabled={isSubmittingReview} className="esr-primary-button min-h-11 rounded-xl px-5 py-3 text-sm disabled:opacity-60">
-                          {isSubmittingReview ? 'Submitting review…' : 'Submit review & get voucher'}
-                        </button>
-                      </form>
-                    )}
-                    {panelStep === 'voucher' && (
-                      <div className="space-y-3">
-                        <h4 className="esr-serif text-xl">{voucherCode ? 'Your voucher is ready' : 'Voucher details'}</h4>
-                        {voucherCode ? (
-                          <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface-muted)] p-4">
-                            <p className="text-sm font-semibold text-[var(--muted)]">Show this code at checkout</p>
-                            <p className="mt-1 text-2xl font-bold tracking-wider text-[var(--plum)]">{voucherCode}</p>
-                            <button type="button" onClick={() => void copyVoucherCode()} className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border)] bg-white px-3 text-sm font-semibold text-[var(--crimson)]">
-                              {copied ? <Check aria-hidden="true" size={16} /> : <Copy aria-hidden="true" size={16} />}{copied ? 'Copied' : 'Copy code'}
-                            </button>
-                          </div>
-                        ) : isClaiming ? <p className="text-sm text-[var(--muted)]">Preparing your voucher…</p> : null}
-                      </div>
-                    )}
-                    {claimError && <p className="mt-3 text-sm font-semibold text-[var(--crimson)]">{claimError}</p>}
-                    <p className="sr-only" aria-live="polite" aria-atomic="true">{liveMessage}</p>
-                  </div>
-                </article>
-              )
-            })}
-            </div>
-          </>
-        ) : <p className="text-sm text-[var(--muted)]">There are no current offers at this restaurant.</p>}
-      </section>
+      <RestaurantDiscounts
+        restaurant={{
+          id: restaurant.id,
+          name: restaurant.name,
+          address: restaurant.address,
+          city: restaurant.city,
+          area: restaurant.area,
+          lat: restaurant.lat,
+          lng: restaurant.lng,
+          category,
+        }}
+        offers={offers}
+        userId={userId}
+        onReviewAdded={(review) =>
+          setReviews((current) => [{ ...review, profiles: { full_name: 'You', image_url: null } }, ...current])
+        }
+      />
 
       {menuByCategory.length > 0 && (
         <section className="space-y-5" aria-labelledby="restaurant-menu-title">

@@ -1,4 +1,5 @@
 import 'server-only'
+import { randomInt } from 'node:crypto'
 import { sendNotification, setVapidDetails } from 'web-push'
 import { createServiceClient } from '@/lib/supabase/server'
 import { isPubliclyVisible } from '@/lib/restaurant-visibility'
@@ -209,4 +210,70 @@ export async function sendEndingSoonOfferNotifications() {
   })
   if (failed.length) throw new Error(`${failed.length} ending-soon offer notification task(s) failed.`)
   return results.filter((result) => result.status === 'fulfilled' && result.value).length
+}
+
+const PROMO_MIN_GAP_MS = 60 * 60 * 1000
+
+/**
+ * Promo push to everyone with offer notifications on: "Up to 25% off at <restaurant>". The
+ * restaurant is the one given, or a random visible restaurant with a photo. At most one promo
+ * per hour (admin) and one automatic promo a day (cron). Returns what was sent.
+ */
+export async function sendPromoNotification(options: { restaurantId?: string | null; automatic?: boolean } = {}) {
+  configureVapid()
+  const admin = createServiceClient()
+  const { data: settings, error: settingsError } = await admin
+    .from('esr_settings')
+    .select('default_min_percent, default_max_percent, daily_promo_push, last_promo_push_at')
+    .eq('id', true)
+    .single()
+  if (settingsError) throw settingsError
+  const lastAt = settings.last_promo_push_at ? new Date(settings.last_promo_push_at).getTime() : 0
+  if (options.automatic) {
+    if (!settings.daily_promo_push) return { sent: false as const, reason: 'Daily promo notifications are off.' }
+    if (Date.now() - lastAt < 20 * 60 * 60 * 1000) return { sent: false as const, reason: 'A promo was already sent today.' }
+  } else if (Date.now() - lastAt < PROMO_MIN_GAP_MS) {
+    return { sent: false as const, reason: 'A promo was sent less than an hour ago. Try again later.' }
+  }
+
+  let restaurant: { id: string; name: string; is_active: boolean; needs_review: boolean | null } | null = null
+  if (options.restaurantId) {
+    const { data, error } = await admin.from('restaurants').select('id, name, is_active, needs_review').eq('id', options.restaurantId).maybeSingle()
+    if (error) throw error
+    if (!data || !isPubliclyVisible(data)) return { sent: false as const, reason: 'That restaurant is not visible to diners.' }
+    restaurant = data
+  } else {
+    const visible = () => admin.from('restaurants').select('id, name, is_active, needs_review', { count: 'exact' }).eq('is_active', true).or('needs_review.is.null,needs_review.eq.false').not('cover_url', 'is', null)
+    const { count, error: countError } = await visible().range(0, 0)
+    if (countError) throw countError
+    if (!count) return { sent: false as const, reason: 'No visible restaurant with a photo to promote.' }
+    const offset = randomInt(0, count)
+    const { data, error } = await visible().order('id').range(offset, offset)
+    if (error) throw error
+    restaurant = data?.[0] ?? null
+    if (!restaurant) return { sent: false as const, reason: 'No visible restaurant to promote.' }
+  }
+
+  const { data: subscriptions, error: subscriptionError } = await admin.from('push_subscriptions').select('*')
+  if (subscriptionError) throw subscriptionError
+  const { data: optedOut, error: optOutError } = await admin.from('notification_settings').select('user_id').eq('offers_enabled', false)
+  if (optOutError) throw optOutError
+  const off = new Set((optedOut ?? []).map((row) => row.user_id))
+  const recipients = (subscriptions ?? []).filter((subscription) => !off.has(subscription.user_id))
+
+  // Recorded before sending, so two clicks cannot send twice.
+  const { error: stampError } = await admin.from('esr_settings').update({ last_promo_push_at: new Date().toISOString() }).eq('id', true)
+  if (stampError) throw stampError
+  if (!recipients.length) return { sent: true as const, restaurant: restaurant.name, devices: 0, delivered: 0 }
+
+  const min = Math.round(Number(settings.default_min_percent))
+  const max = Math.round(Number(settings.default_max_percent))
+  const payload = JSON.stringify({
+    title: `Up to ${max}% off at ${restaurant.name}`,
+    body: `Review your meal there to unlock a surprise discount of ${min}–${max}% off your bill.`,
+    url: `/restaurants/${restaurant.id}`,
+    icon: '/icon.svg',
+  })
+  const result = await deliver(recipients, payload)
+  return { sent: true as const, restaurant: restaurant.name, devices: recipients.length, delivered: result.delivered }
 }

@@ -53,3 +53,19 @@ redeemable and within its dates.
    if the offer is later edited, paused or awaiting approval; only an ESR rejection blocks them.
 6. **`NEXT_PUBLIC_DEMO_MODE`** is no longer read by the code; it can be removed from the Vercel
    environment and `.env.local`.
+
+## Discounts, part 4 (2026-12-23)
+
+- Every visible restaurant has a discount. Its own approved, live offer if it has one; otherwise the
+  **ESR default discount**: a random percentage off the total bill (5–25% by default), coupon valid
+  60 minutes. The default offer row (`offers.is_esr_default`) is created the first time a diner avails
+  it, never listed publicly, and cannot be edited by the owner.
+- **Avail discount** = a new review (stars + at least 10 characters) → coupon `ESR-12345`.
+  One coupon per diner per restaurant every 24 hours (from when it is issued), at most 5 a day;
+  one review per diner per restaurant per 24 hours. The database enforces both (part 4 triggers).
+- Short codes repeat over time: unique per restaurant among the last 30 days; verify-code looks
+  only at the restaurant's newest claim with that code.
+- The admin changes the range, coupon minutes, waiting hours and the daily promo in
+  Admin → Discount settings (`esr_settings`), and can send a promo push ("Up to 25% off at …").
+- SQL: `supabase/migrations/20261223120000_discounts_part4.sql`, undo in `supabase/rollbacks/`,
+  checks in `supabase/inspect/20261223_part4_verify.sql`. Run part 4 before deploying this code.

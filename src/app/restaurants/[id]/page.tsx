@@ -47,10 +47,6 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 }
 
 /** Request time (kept out of render for the React purity lint). */
-function currentTimestamp() {
-  return Date.now()
-}
-
 export default async function PublicRestaurantPage({ params }: Params) {
   const { id } = await params
   const loaded = await loadRestaurant(id)
@@ -59,11 +55,12 @@ export default async function PublicRestaurantPage({ params }: Params) {
   const db = createServiceClient()
   const now = new Date().toISOString()
 
-  const [offers, menu, reviews, claims] = await Promise.all([
+  const [offers, menu, reviews] = await Promise.all([
     // The same offers diners can claim: approved, active, redeemable and within their dates.
     db
       .from('offers')
-      .select('id, restaurant_id, name, description, original_price, discounted_price, minimum_bill, maximum_saving, image_url, valid_from, valid_till')
+      .select('id, restaurant_id, name, description, original_price, discounted_price, discount_percent, minimum_bill, maximum_saving, image_url, valid_from, valid_till')
+      .eq('is_esr_default', false)
       .eq('restaurant_id', id)
       .eq('approval_state', 'approved')
       .eq('status', 'active')
@@ -85,9 +82,6 @@ export default async function PublicRestaurantPage({ params }: Params) {
       .eq('is_active', true)
       .order('created_at', { ascending: false })
       .limit(200),
-    user && !isOwner
-      ? db.from('user_coupons').select('offer_id').eq('user_id', user.id).gte('used_at', new Date(currentTimestamp() - 86400000).toISOString())
-      : Promise.resolve({ data: [] as { offer_id: string }[], error: null }),
   ])
   const loadError = offers.error || menu.error || reviews.error
   if (loadError) throw new Error(`Restaurant page could not be loaded: ${loadError.message}`)
@@ -121,7 +115,6 @@ export default async function PublicRestaurantPage({ params }: Params) {
       menu={menu.data || []}
       reviews={reviewList}
       userId={user && profile && !isOwner && !isAdmin ? user.id : null}
-      claimedOfferIds={(claims.data || []).map((row) => row.offer_id)}
       previewNotice={previewNotice}
     />
   )

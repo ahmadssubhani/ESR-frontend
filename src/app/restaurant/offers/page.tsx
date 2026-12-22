@@ -13,6 +13,7 @@ export default async function RestaurantOffersPage() {
   const { data: offers, error } = await ctx.db
     .from('offers')
     .select('id, name, restaurant_id, discount_percent, minimum_bill, maximum_saving, valid_from, valid_till, description, status, approval_state, approval_note')
+    .eq('is_esr_default', false)
     .eq('restaurant_id', ctx.restaurantId)
     .order('created_at', { ascending: false })
   if (error) return <WorkspaceError title="My offers" message="Your offers could not be loaded. Refresh the page to try again." />

@@ -13,6 +13,7 @@ export async function GET(request: NextRequest) {
   let query = supabase
     .from('offers')
     .select(`*, restaurants!inner(id, name, lat, lng, cover_url, logo_url, is_featured, categories(name)), reviews(rating_overall)`)
+    .eq('is_esr_default', false)
     .eq('approval_status', true)
     .eq('status', 'active')
     .eq('is_redeemable', true)

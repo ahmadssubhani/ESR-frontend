@@ -154,10 +154,13 @@ export type Database = {
           is_redeemable: boolean
           notified_at: string | null
           ending_soon_notified_at: string | null
+          /** The restaurant's ESR default offer (discounts part 4): random % per coupon, never listed. */
+          is_esr_default: boolean
           created_at: string
           updated_at: string
         }
-        Insert: Omit<Database['public']['Tables']['offers']['Row'], 'id' | 'created_at' | 'updated_at' | 'discount_percent' | 'minimum_bill' | 'maximum_saving' | 'status' | 'notified_at' | 'ending_soon_notified_at' | 'approval_status' | 'approval_state' | 'approval_note' | 'reviewed_at' | 'reviewed_by'> & {
+        Insert: Omit<Database['public']['Tables']['offers']['Row'], 'id' | 'created_at' | 'updated_at' | 'discount_percent' | 'minimum_bill' | 'maximum_saving' | 'status' | 'notified_at' | 'ending_soon_notified_at' | 'approval_status' | 'approval_state' | 'approval_note' | 'reviewed_at' | 'reviewed_by' | 'is_esr_default'> & {
+          is_esr_default?: boolean
           approval_status?: boolean
           approval_state?: 'pending' | 'approved' | 'rejected'
           approval_note?: string | null
@@ -258,8 +261,13 @@ export type Database = {
           minimum_bill: number | null
           maximum_saving: number | null
           expires_at: string | null
+          /** Discounts part 4: the restaurant, and the review that unlocked the coupon. */
+          restaurant_id: string | null
+          review_id: string | null
         }
         Insert: Pick<Database['public']['Tables']['user_coupons']['Row'], 'user_id' | 'coupon_id' | 'offer_id'> & {
+          restaurant_id?: string | null
+          review_id?: string | null
           discount_percent?: number | null
           minimum_bill?: number | null
           maximum_saving?: number | null
@@ -341,6 +349,23 @@ export type Database = {
         }
         Insert: never
         Update: never
+        Relationships: []
+      }
+      /** Discount rules the ESR admin sets (discounts part 4). One row, id = true. */
+      esr_settings: {
+        Row: {
+          id: boolean
+          default_min_percent: number
+          default_max_percent: number
+          default_coupon_minutes: number
+          claim_cooldown_hours: number
+          daily_promo_push: boolean
+          last_promo_push_at: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: never
+        Update: Partial<Omit<Database['public']['Tables']['esr_settings']['Row'], 'id'>>
         Relationships: []
       }
       /** Bell notifications, written only by database triggers (portal hardening part 1). */

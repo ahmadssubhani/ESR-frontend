@@ -58,7 +58,7 @@ export default function VerifyCodeClient() {
               value={code}
               onChange={(event) => setCode(event.target.value)}
               required
-              placeholder="ESR-48392011"
+              placeholder="ESR-14430"
               className="h-12 w-full rounded-xl border border-[var(--input-border)] px-4 text-base text-[var(--plum)]"
             />
           </div>

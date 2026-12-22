@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { cooldownFromError } from '@/lib/discounts'
 import { createClient, createAdminClient, getApiUser } from '@/lib/supabase/server'
 import { parsePaging } from '@/lib/api/query'
 
@@ -52,7 +53,16 @@ export async function POST(request: NextRequest) {
     .select()
     .single()
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+  if (error) {
+    const cooldown = cooldownFromError(error)
+    if (cooldown) {
+      return NextResponse.json({
+        error: 'You have already reviewed this restaurant today. You can review it again after 24 hours.',
+        next_available_at: cooldown.until,
+      }, { status: 429 })
+    }
+    return NextResponse.json({ error: error.message }, { status: 400 })
+  }
 
   if (images && Array.isArray(images) && images.length > 0) {
     const { error: imageError } = await adminClient.from('review_images').insert(

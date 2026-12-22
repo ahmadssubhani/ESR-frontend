@@ -59,6 +59,7 @@ export default async function FoodieFeedPage() {
     supabase
       .from('offers')
       .select(`id, name, discount_percent, original_price, discounted_price, created_at, restaurants!inner(${RESTAURANT_FIELDS}, is_active)`)
+      .eq('is_esr_default', false)
       .eq('approval_status', true)
       .eq('is_redeemable', true)
       .eq('is_bumper', false)

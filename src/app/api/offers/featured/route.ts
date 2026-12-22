@@ -7,6 +7,7 @@ export async function GET() {
   const { data, error } = await supabase
     .from('offers')
     .select(`*, restaurants!inner(id, name, lat, lng, cover_url, logo_url, categories(name))`)
+    .eq('is_esr_default', false)
     .eq('approval_status', true)
     .eq('status', 'active')
     .eq('is_redeemable', true)

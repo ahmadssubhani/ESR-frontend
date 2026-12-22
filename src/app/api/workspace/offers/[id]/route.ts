@@ -11,7 +11,7 @@ const CURRENT_FIELDS = 'id, restaurant_id, name, description, discount_percent, 
 
 /** The offer only if it belongs to the signed-in owner's restaurant; 404 otherwise (no existence leak). */
 async function findOwnOffer(auth: Workspace, id: string) {
-  const { data } = await auth.db.from('offers').select(CURRENT_FIELDS).eq('id', id).eq('restaurant_id', auth.restaurantId).maybeSingle()
+  const { data } = await auth.db.from('offers').select(CURRENT_FIELDS).eq('id', id).eq('restaurant_id', auth.restaurantId).eq('is_esr_default', false).maybeSingle()
   return data
 }
 
@@ -68,7 +68,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   if (status !== 'active' && status !== 'paused') return NextResponse.json({ error: 'Invalid offer status.' }, { status: 400 })
   if (!(await findOwnOffer(auth, id))) return NextResponse.json({ error: 'Offer not found.' }, { status: 404 })
 
-  const { error } = await auth.db.from('offers').update({ status }).eq('id', id).eq('restaurant_id', auth.restaurantId)
+  const { error } = await auth.db.from('offers').update({ status }).eq('id', id).eq('restaurant_id', auth.restaurantId).eq('is_esr_default', false)
   if (error) return NextResponse.json({ error: 'Could not change the offer status.' }, { status: 500 })
   if (status === 'active') notifyLater(id)
   return NextResponse.json({ message: status === 'active' ? 'Offer resumed.' : 'Offer paused.' })
@@ -90,7 +90,7 @@ export async function DELETE(_: NextRequest, { params }: Params) {
     return NextResponse.json({ error: 'Diners have already claimed this offer, so it cannot be deleted. Pause it instead.' }, { status: 409 })
   }
 
-  const { data, error } = await auth.db.from('offers').delete().eq('id', id).eq('restaurant_id', auth.restaurantId).select('id').maybeSingle()
+  const { data, error } = await auth.db.from('offers').delete().eq('id', id).eq('restaurant_id', auth.restaurantId).eq('is_esr_default', false).select('id').maybeSingle()
   if (error) {
     // A claim made between the check and the delete is protected by the user_coupons foreign key.
     const claimed = error.code === '23503'

@@ -40,7 +40,7 @@ export default async function RestaurantOverviewPage() {
 
   const [restaurantResult, offersResult, menuResult, reviewsResult] = await Promise.all([
     ctx.db.from('restaurants').select('name').eq('id', ctx.restaurantId).single(),
-    ctx.db.from('offers').select('id, status, approval_state, valid_till').eq('restaurant_id', ctx.restaurantId),
+    ctx.db.from('offers').select('id, status, approval_state, valid_till').eq('restaurant_id', ctx.restaurantId).eq('is_esr_default', false),
     ctx.db.from('menu_items').select('id', { count: 'exact', head: true }).eq('restaurant_id', ctx.restaurantId),
     ctx.db.from('reviews').select('created_at').eq('restaurant_id', ctx.restaurantId).neq('is_active', false).gte('created_at', since),
   ])

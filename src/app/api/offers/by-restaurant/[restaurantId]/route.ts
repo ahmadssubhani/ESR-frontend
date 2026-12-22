@@ -8,6 +8,7 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ restau
   const { data, error } = await supabase
     .from('offers')
     .select(`*, restaurants!inner(id, name, cover_url, logo_url, categories(name)), reviews(rating_overall), user_coupons(id)`)
+    .eq('is_esr_default', false)
     .eq('restaurant_id', restaurantId)
     .eq('approval_status', true)
     .eq('status', 'active')

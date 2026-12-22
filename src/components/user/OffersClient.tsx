@@ -214,6 +214,7 @@ function searchResultToOffer(
     is_redeemable: true,
     notified_at: null,
     ending_soon_notified_at: null,
+    is_esr_default: false,
     created_at: searchOffer.created_at,
     updated_at: searchOffer.updated_at,
     restaurants: restaurant,
@@ -246,7 +247,6 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
 
   const activeCategory = tabParam === 'saved' ? 'saved' : 'all'
   const selectedCityName = CITIES.find((city) => city.slug === selectedCity)?.name || ''
-  const [reviewedRestaurantIds, setReviewedRestaurantIds] = useState<Set<string>>(new Set())
   const [selectedRestaurantId, setSelectedRestaurantId] = useState<string | null>(null)
   const [loadedDetail, setLoadedDetail] = useState<{
     id: string
@@ -270,7 +270,6 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
     [bumper, location]
   )
   const [savedOfferIds, setSavedOfferIds] = useState<Set<string>>(new Set())
-  const [claimedOfferIds, setClaimedOfferIds] = useState<Set<string>>(new Set())
   const [userId, setUserId] = useState<string | null>(null)
 
   const [searchResults, setSearchResults] = useState<SearchRestaurantResult[]>([])
@@ -443,16 +442,6 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
   useEffect(() => {
     let active = true
     async function loadUserData() {
-      const savedReviews = localStorage.getItem('esr_reviewed_restaurants')
-      if (savedReviews) {
-        try {
-          const parsed = JSON.parse(savedReviews)
-          if (active && Array.isArray(parsed)) setReviewedRestaurantIds(new Set(parsed))
-        } catch (e) {
-          console.error(e)
-        }
-      }
-
       const localIds = readSavedOfferIds()
       if (active && localIds.length > 0) {
         setSavedOfferIds(new Set(localIds))
@@ -462,15 +451,8 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
       const { data: { user } } = await supabase.auth.getUser()
       if (active && user) {
         setUserId(user.id)
-        const ago24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
-        const [{ data }, { data: claimed }] = await Promise.all([
-          supabase.from('user_offers').select('offer_id').eq('user_id', user.id),
-          supabase.from('user_coupons').select('offer_id').eq('user_id', user.id).gte('used_at', ago24h),
-        ])
+        const { data } = await supabase.from('user_offers').select('offer_id').eq('user_id', user.id)
         if (!active) return
-        if (claimed) {
-          setClaimedOfferIds(new Set(claimed.map((row) => row.offer_id).filter(Boolean)))
-        }
         if (data) {
           const rawOffers = data as unknown as { offer_id: string }[]
           const serverSavedIds = rawOffers.map((item) => item.offer_id)
@@ -833,14 +815,6 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
         restaurant={selectedRestaurant}
         offers={restaurantOffers}
         userId={userId}
-        claimedOfferIds={claimedOfferIds}
-        reviewedRestaurantIds={reviewedRestaurantIds}
-        onClaimed={(offerId) => {
-          setClaimedOfferIds((current) => new Set(current).add(offerId))
-        }}
-        onReviewed={(restaurantId) =>
-          setReviewedRestaurantIds((current) => new Set(current).add(restaurantId))
-        }
         onBack={returnToDiscover}
       />
     )

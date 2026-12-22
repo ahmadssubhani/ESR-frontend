@@ -10,6 +10,7 @@ export async function GET() {
   const { data, error } = await auth.db
     .from('offers')
     .select('id, restaurant_id, name, description, discount_percent, minimum_bill, maximum_saving, valid_from, valid_till, status, approval_status, approval_state, approval_note, reviewed_at, is_redeemable, is_bumper, image_url, created_at, updated_at')
+    .eq('is_esr_default', false)
     .eq('restaurant_id', auth.restaurantId)
     .order('created_at', { ascending: false })
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
