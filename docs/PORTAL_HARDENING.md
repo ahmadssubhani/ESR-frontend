@@ -10,7 +10,7 @@ history is incomplete). Each step has an undo script in `supabase/rollbacks`.
 |---|---|---|---|
 | 0 | `supabase/inspect/20261222_pre_migration_inspection.sql` | before anything (read-only) | n/a |
 | 1 | `20261222120000_portal_hardening_part1.sql` | **before** deploying the new main site | `…part1.rollback.sql` |
-| 2 | deploy the main site (and admin panel) | after part 1 | redeploy the previous version |
+| 2 | deploy the main site (and admin panel) | after part 1: the new code reads `offers.approval_state` and `notifications`, which part 1 creates | redeploy the previous version |
 | 3 | `20261222130000_portal_hardening_part2.sql` | **after** the new main site is live | `…part2.rollback.sql` |
 | 4 | `20261222140000_storage_hardening_part3.sql` | after the main site with the review-photo path fix is live | `…part3.rollback.sql` |
 
@@ -26,7 +26,16 @@ API); the undo scripts recreate policies from there exactly as they were live.
 | `user_coupons.status` | `issued`, `verified`, `expired` |
 | `profiles.role` | `customer`, `restaurant`, `admin` |
 | `profiles.status` | `active`, `suspended` |
+| `restaurants.is_active` | owner's Active / Paused |
+| `restaurants.needs_review` | admin only; `true` hides the restaurant from diners |
 | `notifications.type` | `claim_created`, `claim_verified`, `review_created`, `review_reply`, `offer_submitted`, `offer_approved`, `offer_rejected`, `offer_new` |
+
+## Who sees a restaurant
+
+Diners see a restaurant, its public page (`/restaurants/<id>`) and its offers only when
+`is_active` is true and `needs_review` is not true. The owner and admins can open a hidden page and
+see it with a preview banner. Public offer lists also require the offer to be approved, active,
+redeemable and within its dates.
 
 ## Open issues (not fixed by these migrations)
 
@@ -39,3 +48,9 @@ API); the undo scripts recreate policies from there exactly as they were live.
    limited to 1 MB and JPG / PNG / WebP by the bucket settings.
 4. **Push notification when an admin approves an offer**: the main site sends pushes only for
    approved offers; the admin panel's approve action must trigger it (planned in the admin step).
+5. **Vouchers of an offer sent back for approval.** When an owner edits an approved offer's terms it
+   returns to pending, and vouchers diners already claimed cannot be verified until ESR approves it
+   again (the verify screen says so). Decide whether claimed vouchers should keep their original
+   terms instead.
+6. **`NEXT_PUBLIC_DEMO_MODE`** is no longer read by the code; it can be removed from the Vercel
+   environment and `.env.local`.
