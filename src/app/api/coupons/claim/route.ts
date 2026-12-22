@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { randomInt } from 'node:crypto'
 import { createClient, createAdminClient, getApiUser } from '@/lib/supabase/server'
+import { isPubliclyVisible } from '@/lib/restaurant-visibility'
+import { termsFromOffer } from '@/lib/voucher-terms'
 
 function mintVoucherCode() {
   return `ESR-${randomInt(10_000_000, 100_000_000)}`
@@ -59,7 +61,7 @@ export async function POST(request: NextRequest) {
   const admin = await createAdminClient()
   const { data: offer, error: offerError } = await admin
     .from('offers')
-    .select('id, name, approval_status, status, is_redeemable, is_bumper, valid_from, valid_till, restaurant_id')
+    .select('id, name, approval_status, status, is_redeemable, is_bumper, valid_from, valid_till, restaurant_id, discount_percent, minimum_bill, maximum_saving, original_price, discounted_price, restaurants!inner(is_active, needs_review)')
     .eq('id', offerId)
     .maybeSingle()
 
@@ -70,7 +72,8 @@ export async function POST(request: NextRequest) {
   if (!offer) {
     return NextResponse.json({ error: 'Offer not found' }, { status: 404 })
   }
-  if (!offer.approval_status || offer.status !== 'active' || !offer.is_redeemable || offer.is_bumper) {
+  const restaurant = Array.isArray(offer.restaurants) ? offer.restaurants[0] : offer.restaurants
+  if (!offer.approval_status || offer.status !== 'active' || !offer.is_redeemable || offer.is_bumper || !isPubliclyVisible(restaurant)) {
     return NextResponse.json({ error: 'This offer cannot be claimed.' }, { status: 422 })
   }
 
@@ -173,6 +176,8 @@ export async function POST(request: NextRequest) {
         coupon_id: coupon.id,
         offer_id: offerId,
         voucher_code: mintVoucherCode(),
+        // The terms this voucher keeps, whatever later happens to the offer.
+        ...termsFromOffer(offer),
       })
       .select('id, used_at, voucher_code')
       .single()

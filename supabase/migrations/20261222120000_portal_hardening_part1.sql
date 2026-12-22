@@ -233,6 +233,56 @@ before insert or update or delete on public.user_coupons
 for each row execute function public.esr_user_coupons_guard();
 
 -- ---------------------------------------------------------------------------------------------
+-- 5b. Each claim keeps the terms it was claimed under (discount, minimum bill, maximum saving,
+--     expiry), so later edits, pauses or re-approval of the offer do not change a diner's voucher.
+--     Filled from the offer on every insert; existing claims are backfilled from today's offer.
+-- ---------------------------------------------------------------------------------------------
+alter table public.user_coupons add column if not exists discount_percent numeric;
+alter table public.user_coupons add column if not exists minimum_bill numeric;
+alter table public.user_coupons add column if not exists maximum_saving numeric;
+alter table public.user_coupons add column if not exists expires_at timestamptz;
+
+create or replace function public.esr_offer_discount_percent(o public.offers)
+returns numeric language sql immutable as $$
+  select coalesce(
+    o.discount_percent,
+    case when o.original_price > 0 then round((1 - o.discounted_price / o.original_price) * 100, 2) end
+  );
+$$;
+
+create or replace function public.esr_user_coupons_terms()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  o public.offers;
+begin
+  select * into o from public.offers where id = new.offer_id;
+  if found then
+    new.discount_percent := coalesce(new.discount_percent, public.esr_offer_discount_percent(o));
+    new.minimum_bill := coalesce(new.minimum_bill, o.minimum_bill, 0);
+    new.maximum_saving := coalesce(new.maximum_saving, o.maximum_saving);
+    new.expires_at := coalesce(new.expires_at, o.valid_till);
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists esr_user_coupons_terms on public.user_coupons;
+create trigger esr_user_coupons_terms
+before insert on public.user_coupons
+for each row execute function public.esr_user_coupons_terms();
+
+update public.user_coupons uc
+set discount_percent = public.esr_offer_discount_percent(o),
+    minimum_bill = coalesce(o.minimum_bill, 0),
+    maximum_saving = o.maximum_saving,
+    expires_at = o.valid_till
+from public.offers o
+where o.id = uc.offer_id
+  and uc.discount_percent is null
+  and uc.minimum_bill is null
+  and uc.expires_at is null;
+
+-- ---------------------------------------------------------------------------------------------
 -- 6. Owner write policies on restaurants / offers / menu images go: the server does those writes.
 --    Owners keep read access to their own rows (including paused / pending ones).
 -- ---------------------------------------------------------------------------------------------

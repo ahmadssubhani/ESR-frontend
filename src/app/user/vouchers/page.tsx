@@ -15,7 +15,7 @@ export default async function MyDiscountsPage() {
 
   const { data: discounts, error } = await supabase
     .from('user_coupons')
-    .select('id, used_at, voucher_code, status, bill_amount, saving_amount, verified_at, offers(name, valid_till, discount_percent, minimum_bill, maximum_saving, restaurants(name))')
+    .select('id, used_at, voucher_code, status, bill_amount, saving_amount, verified_at, discount_percent, minimum_bill, maximum_saving, expires_at, offers(name, valid_till, discount_percent, minimum_bill, maximum_saving, restaurants(name))')
     .eq('user_id', user.id)
     .order('used_at', { ascending: false })
   if (error) throw error
@@ -44,13 +44,17 @@ export default async function MyDiscountsPage() {
             const offer = Array.isArray(discount.offers) ? discount.offers[0] : discount.offers
             const restaurant = offer && Array.isArray(offer.restaurants) ? offer.restaurants[0] : offer?.restaurants
 
+            // The terms saved when the voucher was claimed; older claims fall back to the offer.
+            const percent = discount.discount_percent ?? offer?.discount_percent
+            const minimumBill = discount.minimum_bill ?? offer?.minimum_bill
+            const maximumSaving = discount.maximum_saving ?? offer?.maximum_saving
             const expired = discount.status === 'expired' ||
-              (discount.status !== 'verified' && isPast(offer?.valid_till))
+              (discount.status !== 'verified' && isPast(discount.expires_at ?? offer?.valid_till))
             const state = discount.status === 'verified' ? 'Used' : expired ? 'Expired' : 'Ready to use'
             const terms = [
-              offer?.discount_percent ? `${offer.discount_percent}% off` : null,
-              offer?.minimum_bill ? `minimum bill ${pkr(offer.minimum_bill)}` : null,
-              offer?.maximum_saving ? `save up to ${pkr(offer.maximum_saving)}` : null,
+              percent ? `${percent}% off` : null,
+              minimumBill ? `minimum bill ${pkr(minimumBill)}` : null,
+              maximumSaving ? `save up to ${pkr(maximumSaving)}` : null,
             ].filter(Boolean).join(' · ')
 
             return (

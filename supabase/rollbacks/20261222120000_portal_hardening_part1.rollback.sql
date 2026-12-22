@@ -2,7 +2,8 @@
 -- Restores the previous behaviour. Data kept: offers keep their approval_status (synced), all rows stay.
 -- Data lost on undo: the notifications table and its rows, and the new offer review columns
 -- (approval_state, approval_note, reviewed_at, reviewed_by). Rejected offers stay hidden
--- (approval_status = false).
+-- (approval_status = false). The terms saved on each claim (user_coupons.discount_percent,
+-- minimum_bill, maximum_saving, expires_at) are dropped; vouchers then follow the offer again.
 
 begin;
 
@@ -49,6 +50,15 @@ begin
       case when p.with_check is not null then ' with check (' || p.with_check || ')' else '' end);
   end loop;
 end $$;
+
+-- 5b. Terms saved on claims.
+drop trigger if exists esr_user_coupons_terms on public.user_coupons;
+drop function if exists public.esr_user_coupons_terms();
+drop function if exists public.esr_offer_discount_percent(public.offers);
+alter table public.user_coupons drop column if exists expires_at;
+alter table public.user_coupons drop column if exists maximum_saving;
+alter table public.user_coupons drop column if exists minimum_bill;
+alter table public.user_coupons drop column if exists discount_percent;
 
 -- 5, 4, 3. Guards.
 drop trigger if exists esr_user_coupons_guard on public.user_coupons;

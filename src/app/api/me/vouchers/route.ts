@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
   const { data, error } = await supabase
     .from('user_coupons')
     .select(
-      `id, used_at, offer_id, voucher_code, status, bill_amount, saving_amount, verified_at, offers(id, name, image_url, valid_till, discount_percent, minimum_bill, maximum_saving, restaurants(id, name, cover_url))`
+      `id, used_at, offer_id, voucher_code, status, bill_amount, saving_amount, verified_at, discount_percent, minimum_bill, maximum_saving, expires_at, offers(id, name, image_url, valid_till, discount_percent, minimum_bill, maximum_saving, restaurants(id, name, cover_url))`
     )
     .eq('user_id', user.id)
     .order('used_at', { ascending: false })

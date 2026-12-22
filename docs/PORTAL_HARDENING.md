@@ -48,9 +48,8 @@ redeemable and within its dates.
    limited to 1 MB and JPG / PNG / WebP by the bucket settings.
 4. **Push notification when an admin approves an offer**: the main site sends pushes only for
    approved offers; the admin panel's approve action must trigger it (planned in the admin step).
-5. **Vouchers of an offer sent back for approval.** When an owner edits an approved offer's terms it
-   returns to pending, and vouchers diners already claimed cannot be verified until ESR approves it
-   again (the verify screen says so). Decide whether claimed vouchers should keep their original
-   terms instead.
+5. **Claimed vouchers keep their terms** (resolved in part 1, section 5b): each claim saves the
+   discount, minimum bill, maximum saving and expiry when it is created. Verify code uses them even
+   if the offer is later edited, paused or awaiting approval; only an ESR rejection blocks them.
 6. **`NEXT_PUBLIC_DEMO_MODE`** is no longer read by the code; it can be removed from the Vercel
    environment and `.env.local`.

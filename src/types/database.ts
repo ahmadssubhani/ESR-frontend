@@ -253,8 +253,17 @@ export type Database = {
           saving_amount: number | null
           verified_at: string | null
           verified_by: string | null
+          /** Terms saved when the voucher was claimed (portal hardening part 1). */
+          discount_percent: number | null
+          minimum_bill: number | null
+          maximum_saving: number | null
+          expires_at: string | null
         }
         Insert: Pick<Database['public']['Tables']['user_coupons']['Row'], 'user_id' | 'coupon_id' | 'offer_id'> & {
+          discount_percent?: number | null
+          minimum_bill?: number | null
+          maximum_saving?: number | null
+          expires_at?: string | null
           status?: 'issued' | 'verified' | 'expired'
           voucher_code?: string | null
           bill_amount?: number | null
