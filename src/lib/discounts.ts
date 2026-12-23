@@ -2,26 +2,29 @@
  * ESR discount rules shared by the diner site, the restaurant portal and the API.
  * Every restaurant has a discount: its own approved offer, or else the ESR default offer
  * (a random percentage off the total bill, within the range the ESR admin sets).
- * Each coupon needs a fresh review, and a diner gets at most one coupon per restaurant
- * within the waiting time (default 24 hours, counted from when the coupon is issued).
+ * Each coupon needs a fresh review. There is no limit on how many coupons a diner gets, and
+ * an unused coupon stays valid until its offer ends (the default offer does not end).
  */
 
 export type DiscountRules = {
   min_percent: number
   max_percent: number
-  coupon_minutes: number
-  cooldown_hours: number
 }
 
-export const FALLBACK_RULES: DiscountRules = { min_percent: 5, max_percent: 25, coupon_minutes: 60, cooldown_hours: 24 }
+export const FALLBACK_RULES: DiscountRules = { min_percent: 5, max_percent: 25 }
 
 export const DEFAULT_OFFER_NAME = 'ESR diner discount'
+
+/** Offers valid this far ahead (the default offer runs to 2099) have no end date for diners. */
+export function hasNoExpiry(expiresAt: string | null | undefined) {
+  if (!expiresAt) return true
+  const year = new Date(expiresAt).getUTCFullYear()
+  return Number.isNaN(year) || year >= 2099
+}
 
 type SettingsRow = {
   default_min_percent?: number | string | null
   default_max_percent?: number | string | null
-  default_coupon_minutes?: number | string | null
-  claim_cooldown_hours?: number | string | null
 } | null | undefined
 
 function positive(value: unknown, fallback: number) {
@@ -36,8 +39,6 @@ export function rulesFromSettings(row: SettingsRow): DiscountRules {
   return {
     min_percent: Math.min(min, max),
     max_percent: Math.max(min, max),
-    coupon_minutes: Math.round(positive(row?.default_coupon_minutes, FALLBACK_RULES.coupon_minutes)),
-    cooldown_hours: Math.round(positive(row?.claim_cooldown_hours, FALLBACK_RULES.cooldown_hours)),
   }
 }
 
@@ -59,14 +60,10 @@ export function percentRangeLabel(rules: Pick<DiscountRules, 'min_percent' | 'ma
   return low === high ? `${low}%` : `${low}–${high}%`
 }
 
-/** When the diner can get the next coupon at this restaurant, or null if they can now. */
-export function nextAvailableAt(lastClaimAt: string | null | undefined, cooldownHours: number, now: number): string | null {
-  if (!lastClaimAt) return null
-  const at = new Date(lastClaimAt).getTime() + cooldownHours * 3_600_000
-  return Number.isFinite(at) && at > now ? new Date(at).toISOString() : null
-}
-
-/** Recognises the database's waiting-time refusals (part 4 triggers). */
+/**
+ * Recognises the waiting-time refusals of the part 4 triggers, which part 5 removes. Kept so a
+ * clear message is shown if the code is deployed before part 5 is run.
+ */
 export function cooldownFromError(error: { message?: string | null; details?: string | null } | null | undefined) {
   const message = error?.message || ''
   const kind = message.includes('ESR_CLAIM_COOLDOWN') ? 'claim' : message.includes('ESR_REVIEW_COOLDOWN') ? 'review' : null
@@ -75,12 +72,21 @@ export function cooldownFromError(error: { message?: string | null; details?: st
   return { kind, until } as const
 }
 
-/** Review sent with Avail discount: a star rating and a written review are both required. */
+/** Rating choices in the Avail discount form, best first. */
+export const RATING_OPTIONS = [
+  { value: 5, label: 'Excellent' },
+  { value: 4, label: 'Good' },
+  { value: 3, label: 'Okay' },
+  { value: 2, label: 'Below expectations' },
+  { value: 1, label: 'Poor' },
+] as const
+
+/** Review sent with Avail discount: a rating and a written review are both required. */
 export function parseDiscountReview(value: unknown): { error: string } | { rating: number; comment: string } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return { error: 'Write a short review of your visit first.' }
   const { rating_overall, comment } = value as { rating_overall?: unknown; comment?: unknown }
   const rating = Number(rating_overall)
-  if (!Number.isInteger(rating) || rating < 1 || rating > 5) return { error: 'Choose a rating from 1 to 5 stars.' }
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) return { error: 'Choose an overall rating.' }
   const text = typeof comment === 'string' ? comment.trim() : ''
   if (text.length < 10) return { error: 'Write at least a sentence (10 characters) about the food you had.' }
   if (text.length > 2000) return { error: 'Reviews can be up to 2,000 characters.' }

@@ -27,7 +27,8 @@ export async function POST(request: NextRequest) {
   const { code, bill_amount } = body as { code?: unknown; bill_amount?: unknown }
   const normalizedCode = typeof code === 'string' ? code.trim().toUpperCase() : ''
   const bill = Number(bill_amount)
-  if (!/^ESR-\d{5,8}$/.test(normalizedCode) || !Number.isFinite(bill) || bill < 0) {
+  // New codes are ESR-12345; codes from before part 4 are ESR- plus 8 letters or digits.
+  if (!/^ESR-[A-Z0-9]{5,12}$/.test(normalizedCode) || !Number.isFinite(bill) || bill < 0) {
     return NextResponse.json({ error: 'Enter a valid ESR voucher code and bill amount.' }, { status: 400 })
   }
 

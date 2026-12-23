@@ -54,7 +54,7 @@ redeemable and within its dates.
 6. **`NEXT_PUBLIC_DEMO_MODE`** is no longer read by the code; it can be removed from the Vercel
    environment and `.env.local`.
 
-## Discounts, part 4 (2026-12-23)
+## Discounts, part 4 (2026-12-23) (limits removed in part 5)
 
 - Every visible restaurant has a discount. Its own approved, live offer if it has one; otherwise the
   **ESR default discount**: a random percentage off the total bill (5–25% by default), coupon valid
@@ -69,3 +69,18 @@ redeemable and within its dates.
   Admin → Discount settings (`esr_settings`), and can send a promo push ("Up to 25% off at …").
 - SQL: `supabase/migrations/20261223120000_discounts_part4.sql`, undo in `supabase/rollbacks/`,
   checks in `supabase/inspect/20261223_part4_verify.sql`. Run part 4 before deploying this code.
+
+## Discounts, part 5 (2026-12-23): no limits
+
+- No waiting time and no daily cap: a diner can get as many coupons as they like at any restaurant.
+  Each coupon still needs its own review (overall rating from a dropdown + at least 10 characters).
+- Coupons do not expire after an hour. A coupon stays valid until its offer ends; the ESR default
+  offer runs to 2099, shown to diners as "No expiry date". `esr_settings.default_coupon_minutes` and
+  `claim_cooldown_hours` are no longer used (columns kept).
+- After Avail discount the diner lands on **My discounts & vouchers** (`/user/vouchers`): Awaiting
+  verification (code + Show voucher), Verified (bill, saving, paid) or Expired. The page refreshes
+  every 15 seconds while a code is waiting, so it turns Verified soon after the restaurant verifies it.
+- Codes are never reused at the same restaurant (they used to be unique for 30 days only).
+- Old offer links (`/user/offers/{id}`) open the offer's restaurant page.
+- SQL: `supabase/migrations/20261223180000_discounts_part5_no_limits.sql` (removes the two part 4
+  waiting-time rules; no data changes). Safe before or after deploying. Undo in `supabase/rollbacks/`.

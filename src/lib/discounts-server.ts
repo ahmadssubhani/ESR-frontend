@@ -14,7 +14,7 @@ export function secureRandom() {
 export async function loadDiscountRules(db: Db): Promise<DiscountRules> {
   const { data, error } = await db
     .from('esr_settings')
-    .select('default_min_percent, default_max_percent, default_coupon_minutes, claim_cooldown_hours')
+    .select('default_min_percent, default_max_percent')
     .eq('id', true)
     .maybeSingle()
   if (error) console.error('Could not load ESR discount settings; using defaults:', error.message)
@@ -95,17 +95,18 @@ export async function importExternalRestaurant(db: Db, fsqId: string, place: Ext
   return { id: data.id }
 }
 
-/** A short code that no claim at this restaurant used in the last 30 days. */
+/**
+ * A short code that no claim at this restaurant has used. Unused coupons do not expire, so codes
+ * are never reused at the same restaurant (90,000 codes per restaurant).
+ */
 export async function freshVoucherCode(db: Db, restaurantId: string) {
-  const since = new Date(Date.now() - 30 * 24 * 3_600_000).toISOString()
-  for (let round = 0; round < 3; round += 1) {
+  for (let round = 0; round < 5; round += 1) {
     const candidates = [...new Set(Array.from({ length: 8 }, () => mintShortCode(secureRandom)))]
     const { data, error } = await db
       .from('user_coupons')
       .select('voucher_code')
       .eq('restaurant_id', restaurantId)
       .in('voucher_code', candidates)
-      .gte('used_at', since)
     if (error) throw error
     const taken = new Set((data || []).map((row) => row.voucher_code))
     const code = candidates.find((candidate) => !taken.has(candidate))

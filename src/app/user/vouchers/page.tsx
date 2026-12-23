@@ -1,92 +1,92 @@
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
 import { requireUser } from '@/lib/auth/require-user'
-
-/** True when the date is in the past. Evaluated per request on the server. */
-function isPast(value: string | null | undefined) {
-  return Boolean(value) && new Date(value as string).getTime() < Date.now()
-}
+import { hasNoExpiry } from '@/lib/discounts'
+import VoucherList, { type VoucherItem } from '@/components/user/VoucherList'
 
 const pkr = (value: number | null) => `PKR ${Number(value || 0).toLocaleString('en-PK')}`
+const PK_DATE = new Intl.DateTimeFormat('en-PK', { timeZone: 'Asia/Karachi', day: 'numeric', month: 'short', year: 'numeric' })
 
-export default async function MyDiscountsPage() {
+/** Current time for this request (server-rendered per request). */
+function currentTimestamp() {
+  return Date.now()
+}
+
+type Named = { name: string | null } | { name: string | null }[] | null
+
+function one<T>(value: T | T[] | null | undefined): T | null {
+  return Array.isArray(value) ? value[0] ?? null : value ?? null
+}
+
+export default async function MyDiscountsPage({ searchParams }: { searchParams: Promise<{ new?: string | string[] }> }) {
   const supabase = await createClient()
   const user = await requireUser(supabase, '/auth/login?role=customer&next=%2Fuser%2Fvouchers')
+  const params = await searchParams
+  const highlightId = typeof params.new === 'string' && params.new ? params.new : null
 
   const { data: discounts, error } = await supabase
     .from('user_coupons')
-    .select('id, used_at, voucher_code, status, bill_amount, saving_amount, verified_at, discount_percent, minimum_bill, maximum_saving, expires_at, offers(name, valid_till, discount_percent, minimum_bill, maximum_saving, restaurants(name))')
+    .select('id, used_at, voucher_code, status, bill_amount, saving_amount, verified_at, discount_percent, minimum_bill, maximum_saving, expires_at, restaurant_id, review_id, restaurants(name), offers(name, valid_till, discount_percent, minimum_bill, maximum_saving, restaurant_id, restaurants(name))')
     .eq('user_id', user.id)
     .order('used_at', { ascending: false })
   if (error) throw error
 
+  const now = currentTimestamp()
+  const items: VoucherItem[] = discounts.map((discount) => {
+    const offer = one(discount.offers as unknown as { name: string | null; valid_till: string | null; discount_percent: number | null; minimum_bill: number | null; maximum_saving: number | null; restaurant_id: string | null; restaurants: Named } | null)
+    const restaurantName = one(discount.restaurants as unknown as Named)?.name || one(offer?.restaurants ?? null)?.name || 'Restaurant'
+
+    // The terms saved when the voucher was claimed; older claims fall back to the offer.
+    const percent = discount.discount_percent ?? offer?.discount_percent ?? null
+    const minimumBill = discount.minimum_bill ?? offer?.minimum_bill
+    const maximumSaving = discount.maximum_saving ?? offer?.maximum_saving
+    const expiresAt = discount.expires_at ?? offer?.valid_till ?? null
+    const state: VoucherItem['state'] = discount.status === 'verified'
+      ? 'verified'
+      : discount.status === 'expired' || (expiresAt && !hasNoExpiry(expiresAt) && new Date(expiresAt).getTime() < now)
+        ? 'expired'
+        : 'awaiting'
+
+    const termsLine = [
+      minimumBill ? `Minimum bill ${pkr(minimumBill)}` : null,
+      maximumSaving != null ? `Save up to ${pkr(maximumSaving)}` : null,
+    ].filter(Boolean).join(' · ')
+    const bill = Number(discount.bill_amount || 0)
+    const saved = Number(discount.saving_amount || 0)
+
+    return {
+      id: discount.id,
+      restaurantId: discount.restaurant_id ?? offer?.restaurant_id ?? null,
+      restaurantName,
+      offerName: offer?.name || 'ESR discount',
+      percentLabel: percent != null ? `${Math.round(Number(percent) * 100) / 100}%` : null,
+      state,
+      code: discount.voucher_code,
+      reviewed: Boolean(discount.review_id),
+      termsLine,
+      validLine: !expiresAt || hasNoExpiry(expiresAt) ? 'No expiry date' : `Valid until ${PK_DATE.format(new Date(expiresAt))}`,
+      billLine: state === 'verified' ? `Bill ${pkr(bill)} · You saved ${pkr(saved)} · Paid ${pkr(bill - saved)}` : null,
+      claimedOn: PK_DATE.format(new Date(discount.used_at)),
+    }
+  })
+
   return (
     <section className="mx-auto max-w-4xl space-y-6">
       <header>
-        <p className="esr-eyebrow">Your ESR account</p>
-        <h1 className="esr-serif mt-2 text-3xl font-semibold text-[var(--plum)]">My discounts</h1>
-        <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
-          Show the code to the restaurant team before you pay. Staff enter your bill to apply the discount.
-        </p>
+        <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[var(--crimson)]">Your dining savings</p>
+        <h1 className="esr-serif mt-2 text-3xl font-semibold text-[var(--plum)]">My discounts &amp; vouchers</h1>
       </header>
 
-      {discounts.length === 0 ? (
-        <div className="esr-card p-6 text-center sm:p-8">
-          <h2 className="esr-serif text-xl font-semibold text-[var(--plum)]">No discounts claimed yet</h2>
-          <p className="mt-2 text-sm text-[var(--muted)]">Find an offer and claim it to see it here.</p>
-          <Link href="/user/offers" className="esr-primary-button mt-5 inline-flex min-h-11 items-center justify-center rounded-full px-5 text-sm font-semibold">
-            Explore offers
+      {items.length === 0 ? (
+        <div className="rounded-2xl border border-[var(--border)] bg-white p-6 text-center sm:p-8">
+          <h2 className="esr-serif text-xl font-semibold text-[var(--plum)]">No vouchers yet</h2>
+          <p className="mt-2 text-sm text-[var(--muted)]">Open any restaurant, tap Avail discount and review your meal to get a code.</p>
+          <Link href="/discover" className="esr-primary-button mt-5 inline-flex min-h-11 items-center justify-center rounded-full px-5 text-sm font-semibold">
+            Discover restaurants
           </Link>
         </div>
       ) : (
-        <div className="space-y-3">
-          {discounts.map((discount) => {
-            const offer = Array.isArray(discount.offers) ? discount.offers[0] : discount.offers
-            const restaurant = offer && Array.isArray(offer.restaurants) ? offer.restaurants[0] : offer?.restaurants
-
-            // The terms saved when the voucher was claimed; older claims fall back to the offer.
-            const percent = discount.discount_percent ?? offer?.discount_percent
-            const minimumBill = discount.minimum_bill ?? offer?.minimum_bill
-            const maximumSaving = discount.maximum_saving ?? offer?.maximum_saving
-            const expired = discount.status === 'expired' ||
-              (discount.status !== 'verified' && isPast(discount.expires_at ?? offer?.valid_till))
-            const state = discount.status === 'verified' ? 'Used' : expired ? 'Expired' : 'Ready to use'
-            const terms = [
-              percent ? `${percent}% off` : null,
-              minimumBill ? `minimum bill ${pkr(minimumBill)}` : null,
-              maximumSaving ? `save up to ${pkr(maximumSaving)}` : null,
-            ].filter(Boolean).join(' · ')
-
-            return (
-              <article key={discount.id} className="esr-card space-y-3 p-5">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <h2 className="font-semibold text-[var(--plum)]">{offer?.name || 'ESR discount'}</h2>
-                    <p className="mt-1 text-sm text-[var(--muted)]">{restaurant?.name || 'Restaurant'}{terms ? ` · ${terms}` : ''}</p>
-                  </div>
-                  <span className={`rounded-full px-3 py-1 text-xs font-bold ${state === 'Ready to use' ? 'bg-[var(--crimson)] text-white' : 'bg-[var(--surface-muted)] text-[var(--plum)]'}`}>
-                    {state}
-                  </span>
-                </div>
-                {state === 'Ready to use' && discount.voucher_code && (
-                  <div className="rounded-xl border border-dashed border-[var(--crimson)] bg-[var(--surface-soft)] p-4 text-center">
-                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--muted)]">Your code</p>
-                    <p className="mt-1 select-all font-mono text-2xl font-bold tracking-wider text-[var(--plum)]">{discount.voucher_code}</p>
-                  </div>
-                )}
-                {state === 'Used' && (
-                  <p className="text-sm text-[var(--plum)]">
-                    Bill {pkr(discount.bill_amount)} · You saved <strong>{pkr(discount.saving_amount)}</strong> · Paid {pkr(Number(discount.bill_amount || 0) - Number(discount.saving_amount || 0))}
-                  </p>
-                )}
-                <p className="text-xs text-[var(--muted)]">
-                  Claimed <time dateTime={discount.used_at}>{new Date(discount.used_at).toLocaleDateString('en-PK')}</time>
-                  {discount.verified_at ? <> · Used <time dateTime={discount.verified_at}>{new Date(discount.verified_at).toLocaleDateString('en-PK')}</time></> : null}
-                </p>
-              </article>
-            )
-          })}
-        </div>
+        <VoucherList items={items} highlightId={highlightId} />
       )}
     </section>
   )

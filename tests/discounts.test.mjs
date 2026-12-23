@@ -2,17 +2,17 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   rulesFromSettings, randomDiscountPercent, mintShortCode, percentRangeLabel,
-  nextAvailableAt, cooldownFromError, parseDiscountReview, FALLBACK_RULES,
+  hasNoExpiry, cooldownFromError, parseDiscountReview, FALLBACK_RULES, RATING_OPTIONS,
 } from '../src/lib/discounts.ts'
 
 test('rules: settings row is read, broken values fall back, min/max kept in order', () => {
   assert.deepEqual(rulesFromSettings(null), FALLBACK_RULES)
   assert.deepEqual(
-    rulesFromSettings({ default_min_percent: '10', default_max_percent: 20, default_coupon_minutes: 30, claim_cooldown_hours: 12 }),
-    { min_percent: 10, max_percent: 20, coupon_minutes: 30, cooldown_hours: 12 },
+    rulesFromSettings({ default_min_percent: '10', default_max_percent: 20 }),
+    { min_percent: 10, max_percent: 20 },
   )
   assert.equal(rulesFromSettings({ default_min_percent: 30, default_max_percent: 10 }).min_percent, 10)
-  assert.equal(rulesFromSettings({ default_coupon_minutes: -5 }).coupon_minutes, 60)
+  assert.equal(rulesFromSettings({ default_min_percent: -5 }).min_percent, 5)
 })
 
 test('random percent covers the whole range and nothing outside it', () => {
@@ -37,11 +37,15 @@ test('range label', () => {
   assert.equal(percentRangeLabel({ min_percent: 10, max_percent: 10 }), '10%')
 })
 
-test('next coupon time: 24 h after the last claim, null once passed', () => {
-  const now = Date.parse('2026-12-23T12:00:00Z')
-  assert.equal(nextAvailableAt('2026-12-23T10:00:00Z', 24, now), '2026-12-24T10:00:00.000Z')
-  assert.equal(nextAvailableAt('2026-12-22T11:00:00Z', 24, now), null)
-  assert.equal(nextAvailableAt(null, 24, now), null)
+test('no expiry: missing date or the default offer end (2099)', () => {
+  assert.equal(hasNoExpiry(null), true)
+  assert.equal(hasNoExpiry('2099-12-31T23:59:59Z'), true)
+  assert.equal(hasNoExpiry('2027-01-31T23:59:59Z'), false)
+})
+
+test('rating choices run from 5 Excellent to 1 Poor', () => {
+  assert.deepEqual(RATING_OPTIONS.map((o) => o.value), [5, 4, 3, 2, 1])
+  assert.equal(RATING_OPTIONS[3].label, 'Below expectations')
 })
 
 test('database waiting-time errors are recognised', () => {
@@ -50,7 +54,7 @@ test('database waiting-time errors are recognised', () => {
   assert.equal(cooldownFromError({ message: 'duplicate key' }), null)
 })
 
-test('review for a discount needs stars and a real sentence', () => {
+test('review for a discount needs a rating and a real sentence', () => {
   assert.ok('error' in parseDiscountReview(null))
   assert.ok('error' in parseDiscountReview({ rating_overall: 0, comment: 'Lovely biryani and fast service' }))
   assert.ok('error' in parseDiscountReview({ rating_overall: 4.5, comment: 'Lovely biryani and fast service' }))

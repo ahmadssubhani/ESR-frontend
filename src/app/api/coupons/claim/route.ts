@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient, createServiceClient, getApiUser } from '@/lib/supabase/server'
 import { isPubliclyVisible } from '@/lib/restaurant-visibility'
 import { termsFromOffer } from '@/lib/voucher-terms'
-import { cooldownFromError, nextAvailableAt, parseDiscountReview, randomDiscountPercent, type DiscountRules } from '@/lib/discounts'
+import { cooldownFromError, parseDiscountReview, randomDiscountPercent, type DiscountRules } from '@/lib/discounts'
 import {
   ensureDefaultOffer,
   freshVoucherCode,
@@ -16,17 +16,15 @@ import {
 /**
  * Avail discount.
  *
- * GET  ?restaurant_id=…  The discount rules, and for a signed-in diner: an unused coupon that is still
- *                        valid at this restaurant, and when the next coupon can be had.
+ * GET  The discount rules (range of the ESR default discount) and whether the caller is signed in.
  * POST { restaurant_id, offer_id?, place?, review: { rating_overall, comment } }
  *      Saves the review, then issues a coupon: for the restaurant's own approved offer (offer_id), or
- *      the ESR default offer (random % off the total bill, valid for one hour) when it has none.
- *      One coupon per restaurant per 24 hours, counted from when it is issued.
+ *      the ESR default offer (random % off the total bill) when it has none. No limit on how many
+ *      coupons a diner gets; each one needs its own review. An unused coupon stays valid until its
+ *      offer ends (the ESR default offer does not end). The restaurant verifies it at the till.
  */
 
-type Db = ReturnType<typeof createServiceClient>
 
-const DAILY_LIMIT = 5
 const CLAIM_FIELDS = 'id, voucher_code, used_at, expires_at, discount_percent, minimum_bill, maximum_saving, status, offer_id, offers(name, is_esr_default)'
 
 type ClaimRow = {
@@ -61,58 +59,19 @@ function publicRules(rules: DiscountRules) {
   return {
     min_percent: rules.min_percent,
     max_percent: rules.max_percent,
-    coupon_minutes: rules.coupon_minutes,
-    cooldown_hours: rules.cooldown_hours,
   }
 }
 
-async function latestClaim(db: Db, userId: string, restaurantId: string) {
-  const { data, error } = await db
-    .from('user_coupons')
-    .select(CLAIM_FIELDS)
-    .eq('user_id', userId)
-    .eq('restaurant_id', restaurantId)
-    .order('used_at', { ascending: false })
-    .limit(1)
-    .maybeSingle()
-  if (error) throw error
-  return data as unknown as ClaimRow | null
+function couponWithId(claim: ClaimRow) {
+  return { id: claim.id, ...couponView(claim) }
 }
 
-function stillUsable(claim: ClaimRow | null, now: number) {
-  return Boolean(claim && claim.status === 'issued' && claim.voucher_code && (!claim.expires_at || new Date(claim.expires_at).getTime() > now))
-}
-
-export async function GET(request: NextRequest) {
+export async function GET() {
   const db = createServiceClient()
   const rules = await loadDiscountRules(db)
-  const requested = request.nextUrl.searchParams.get('restaurant_id') || ''
-
   const supabase = await createClient()
   const { data: { user } } = await getApiUser(supabase)
-  if (!user || !requested) return NextResponse.json({ rules: publicRules(rules), signed_in: Boolean(user), active: null, next_available_at: null })
-
-  let restaurantId: string | null = UUID_PATTERN.test(requested) ? requested : null
-  if (!restaurantId) {
-    const { data } = await db.from('restaurants').select('id').eq('fsq_place_id', requested).maybeSingle()
-    restaurantId = data?.id ?? null
-  }
-  if (!restaurantId) return NextResponse.json({ rules: publicRules(rules), signed_in: true, active: null, next_available_at: null })
-
-  try {
-    const now = Date.now()
-    const last = await latestClaim(db, user.id, restaurantId)
-    return NextResponse.json({
-      rules: publicRules(rules),
-      signed_in: true,
-      restaurant_id: restaurantId,
-      active: last && stillUsable(last, now) ? couponView(last) : null,
-      next_available_at: nextAvailableAt(last?.used_at, rules.cooldown_hours, now),
-    })
-  } catch (error) {
-    console.error('Could not load discount status:', error)
-    return NextResponse.json({ error: 'Could not load your discount status.' }, { status: 500 })
-  }
+  return NextResponse.json({ rules: publicRules(rules), signed_in: Boolean(user) })
 }
 
 export async function POST(request: NextRequest) {
@@ -157,33 +116,9 @@ export async function POST(request: NextRequest) {
   if (restaurantError) return NextResponse.json({ error: 'Could not load this restaurant.' }, { status: 500 })
   if (!restaurant || !isPubliclyVisible(restaurant)) return NextResponse.json({ error: 'Discounts are not available at this restaurant.' }, { status: 404 })
 
-  // 2. The waiting time and the daily limit, before anything is written.
   const now = Date.now()
-  try {
-    const last = await latestClaim(db, user.id, restaurantId)
-    const waitUntil = nextAvailableAt(last?.used_at, rules.cooldown_hours, now)
-    if (waitUntil) {
-      return NextResponse.json({
-        error: `You already got a coupon here. You can get the next one after ${rules.cooldown_hours} hours.`,
-        next_available_at: waitUntil,
-        active: last && stillUsable(last, now) ? couponView(last) : null,
-      }, { status: 429 })
-    }
-  } catch (error) {
-    console.error('Claim history lookup failed:', error)
-    return NextResponse.json({ error: 'Could not check your earlier coupons.' }, { status: 500 })
-  }
-  const { count: todayCount, error: countError } = await db
-    .from('user_coupons')
-    .select('id', { count: 'exact', head: true })
-    .eq('user_id', user.id)
-    .gte('used_at', new Date(now - 24 * 3_600_000).toISOString())
-  if (countError) return NextResponse.json({ error: 'Could not check your daily coupon limit.' }, { status: 500 })
-  if ((todayCount ?? 0) >= DAILY_LIMIT) {
-    return NextResponse.json({ error: `You can get up to ${DAILY_LIMIT} coupons a day. Try again tomorrow.` }, { status: 429 })
-  }
 
-  // 3. The offer: the restaurant's own approved offer, or the ESR default one when it has none.
+  // 2. The offer: the restaurant's own approved offer, or the ESR default one when it has none.
   const nowIso = new Date(now).toISOString()
   const { data: ownOffers, error: ownError } = await db
     .from('offers')
@@ -198,7 +133,7 @@ export async function POST(request: NextRequest) {
     .gte('valid_till', nowIso)
   if (ownError) return NextResponse.json({ error: 'Could not load this restaurant\'s offers.' }, { status: 500 })
 
-  let offer: { id: string; name: string }
+  let offer: { id: string; name: string; valid_till?: string | null }
   let terms: { discount_percent: number | null; minimum_bill: number | null; maximum_saving: number | null; expires_at: string | null }
   let isDefault = false
   if (ownOffers?.length) {
@@ -218,11 +153,12 @@ export async function POST(request: NextRequest) {
       discount_percent: randomDiscountPercent(rules, secureRandom),
       minimum_bill: null,
       maximum_saving: null,
-      expires_at: new Date(now + rules.coupon_minutes * 60_000).toISOString(),
+      // The default offer does not end, so neither does the coupon until it is used.
+      expires_at: offer.valid_till ?? null,
     }
   }
 
-  // 4. The coupon record the claim belongs to (one per offer).
+  // 3. The coupon record the claim belongs to (one per offer).
   let couponId: string
   {
     const { data: active, error } = await db.from('coupons').select('id').eq('offer_id', offer.id).eq('active', true).limit(1)
@@ -239,7 +175,7 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // 5. The review (each coupon needs a fresh one).
+  // 4. The review (each coupon needs a fresh one).
   const { data: savedReview, error: reviewError } = await db
     .from('reviews')
     .insert({
@@ -260,13 +196,13 @@ export async function POST(request: NextRequest) {
   if (reviewError || !savedReview) {
     const cooldown = cooldownFromError(reviewError)
     if (cooldown) {
-      return NextResponse.json({ error: 'You already reviewed this restaurant today. Come back after 24 hours.', next_available_at: cooldown.until }, { status: 429 })
+      return NextResponse.json({ error: 'The database still has the old once-a-day limit. Run discounts part 5 to remove it.' }, { status: 429 })
     }
     console.error('Review for a discount failed:', reviewError?.message)
     return NextResponse.json({ error: 'Could not save your review. Try again.' }, { status: 500 })
   }
 
-  // 6. The coupon. If it cannot be issued, the review is removed again so the diner can retry.
+  // 5. The coupon. If it cannot be issued, the review is removed again so the diner can retry.
   let claim: ClaimRow | null = null
   let claimError: { message?: string; details?: string; code?: string } | null = null
   try {
@@ -294,7 +230,7 @@ export async function POST(request: NextRequest) {
     if (cleanupError) console.error('Could not remove the review of a failed claim:', cleanupError.message)
     const cooldown = cooldownFromError(claimError)
     if (cooldown) {
-      return NextResponse.json({ error: 'You already got a coupon here in the last 24 hours.', next_available_at: cooldown.until }, { status: 429 })
+      return NextResponse.json({ error: 'The database still has the old once-a-day limit. Run discounts part 5 to remove it.' }, { status: 429 })
     }
     console.error('Claim insert failed:', claimError?.message)
     return NextResponse.json({ error: 'Could not create your coupon. Try again.' }, { status: 500 })
@@ -302,12 +238,11 @@ export async function POST(request: NextRequest) {
 
   return NextResponse.json({
     claimed: true,
-    ...couponView(claim),
+    ...couponWithId(claim),
     restaurant_id: restaurantId,
-    next_available_at: nextAvailableAt(claim.used_at, rules.cooldown_hours, Date.now()),
     review: savedReview,
     message: isDefault
-      ? `You got ${claim.discount_percent}% off your total bill. Show this code within ${rules.coupon_minutes} minutes.`
-      : 'Coupon ready. Show this code when you pay.',
+      ? `You got ${claim.discount_percent}% off your total bill. Show this code to the restaurant team when you pay.`
+      : 'Coupon ready. Show this code to the restaurant team when you pay.',
   }, { status: 201 })
 }

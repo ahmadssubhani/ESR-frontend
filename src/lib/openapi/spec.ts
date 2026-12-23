@@ -548,24 +548,21 @@ export const openApiDocument = {
     // ---------------------------------------------------------------- Vouchers
     '/api/coupons/claim': {
       get: {
-        tags: ['Vouchers'], summary: 'Discount rules and my coupon status at a restaurant', security: publicAccess,
-        description: 'Without a token: the discount rules only. With a customer token: also an unused coupon that is still valid at this restaurant (`active`) and when the next coupon can be had (`next_available_at`, null if now).',
-        parameters: [queryParam('restaurant_id', 'Restaurant UUID, or the Discover place id for a place not saved yet')],
+        tags: ['Vouchers'], summary: 'Discount rules', security: publicAccess,
+        description: 'The range of the ESR default discount, and whether the caller is signed in. A diner\'s coupons and their status (awaiting verification, verified, expired) are in `user_coupons` (read with the diner\'s token).',
         responses: {
-          '200': ok('Status', {
+          '200': ok('Rules', {
             type: 'object',
             properties: {
-              rules: { type: 'object', properties: { min_percent: { type: 'number', example: 5 }, max_percent: { type: 'number', example: 25 }, coupon_minutes: { type: 'integer', example: 60 }, cooldown_hours: { type: 'integer', example: 24 } } },
+              rules: { type: 'object', properties: { min_percent: { type: 'number', example: 5 }, max_percent: { type: 'number', example: 25 } } },
               signed_in: { type: 'boolean' },
-              active: { type: 'object', nullable: true, additionalProperties: true },
-              next_available_at: { type: 'string', format: 'date-time', nullable: true },
             },
           }),
         },
       },
       post: {
         tags: ['Vouchers'], summary: 'Avail discount: review the visit, get a coupon', security: bearer,
-        description: 'Customer accounts only. Every coupon needs a new review (1–5 stars and at least 10 characters), which is published on the restaurant page. If the restaurant has its own approved offer, send its `offer_id` (required when it has more than one); the coupon keeps that offer\'s terms until the offer ends. Otherwise the ESR default discount applies: a random percentage off the total bill (5–25% by default) valid for 60 minutes. One coupon per restaurant every 24 hours (from when it is issued), at most 5 a day. For a Discover place that is not saved yet, send its place id as `restaurant_id` plus `place`.',
+        description: 'Customer accounts only. Every coupon needs a new review (overall rating 1–5 and at least 10 characters), which is published on the restaurant page. If the restaurant has its own approved offer, send its `offer_id` (required when it has more than one); the coupon keeps that offer\'s terms until the offer ends. Otherwise the ESR default discount applies: a random percentage off the total bill (5–25% by default) with no end date. There is no limit on how many coupons a diner gets. A coupon stays `issued` (awaiting verification) until the restaurant verifies it with `POST /api/restaurant/verify-code`, which sets it to `verified`. For a Discover place that is not saved yet, send its place id as `restaurant_id` plus `place`.',
         requestBody: body({
           type: 'object',
           required: ['restaurant_id', 'review'],
@@ -581,21 +578,20 @@ export const openApiDocument = {
             type: 'object',
             properties: {
               claimed: { type: 'boolean' },
+              id: { type: 'string', format: 'uuid', description: 'The claim (user_coupons row)' },
               voucher_code: { type: 'string', example: 'ESR-14430' },
               discount_percent: { type: 'number', example: 18 },
               minimum_bill: { type: 'number', nullable: true },
               maximum_saving: { type: 'number', nullable: true },
-              expires_at: { type: 'string', format: 'date-time' },
+              expires_at: { type: 'string', format: 'date-time', nullable: true, description: 'The offer end; 2099-12-31 for the ESR default discount (no end date)' },
               is_default: { type: 'boolean', description: 'true for the ESR default discount' },
               restaurant_id: { type: 'string', format: 'uuid' },
-              next_available_at: { type: 'string', format: 'date-time' },
               review: { type: 'object', additionalProperties: true },
               message: { type: 'string' },
             },
           }),
           ...E400, ...E401, ...E403, ...E404,
           '409': fail('The restaurant has several offers: send offer_id'),
-          '429': fail('Coupon or review at this restaurant in the last 24 hours (see next_available_at), or 5 coupons today'),
         },
       },
     },
