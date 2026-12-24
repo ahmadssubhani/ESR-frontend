@@ -5,7 +5,7 @@ import { useEffect, useRef } from 'react'
 
 function getPageTitle(pathname: string) {
   if (pathname === '/user/offers' || pathname === '/discover') return 'Discover restaurants | ESR'
-  if (pathname.startsWith('/user/foodies-feed')) return 'Reviews | ESR'
+  if (pathname.startsWith('/user/foodies-feed')) return 'Foodie Feed | ESR'
   if (pathname === '/auth/login') return 'Welcome to the table | ESR'
   if (pathname === '/') return 'ESR – Discover Restaurant Deals'
   return 'ESR – Discover Restaurant Deals'

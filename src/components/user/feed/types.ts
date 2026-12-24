@@ -61,6 +61,8 @@ export type FeedRestaurant = {
   city?: string | null
   area?: string | null
   image?: string | null
+  /** Cuisines/categories, used to suggest similar restaurants. */
+  categories?: string[]
 }
 
 export type FeedDiscount = {

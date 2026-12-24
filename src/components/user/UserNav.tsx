@@ -178,7 +178,7 @@ export default function UserNav({ profile }: Props) {
                   isFeed ? 'text-[var(--crimson)]' : 'text-[var(--plum)] hover:bg-[var(--surface-muted)]'
                 }`}
               >
-                Reviews
+                Foodie Feed
               </Link>
               <Link
                 href="/user/saved"
@@ -287,7 +287,7 @@ export default function UserNav({ profile }: Props) {
                     onClick={() => setMobileMenuOpen(false)}
                     className="flex min-h-11 items-center gap-3 rounded-xl px-3 font-semibold text-[var(--plum)] hover:bg-white"
                   >
-                    <MessageSquare aria-hidden="true" size={18} /> Reviews
+                    <MessageSquare aria-hidden="true" size={18} /> Foodie Feed
                   </Link>
                   <Link
                     href="/user/saved"

@@ -16,6 +16,7 @@ import {
   removeSavedOfferSnapshot,
 } from '@/lib/saved-offers'
 import { CATEGORIES, CITIES } from '@/lib/cities'
+import { rememberRecentRestaurant } from '@/lib/recent-restaurants'
 import { toast } from 'sonner'
 import { InlineLoader, PageLoader } from '@/components/ui/loader'
 import RestaurantDetailView from '@/components/user/RestaurantDetailView'
@@ -700,19 +701,7 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
     detailScrollPosition.current = window.scrollY
     openedFromDiscover.current = true
     lastRestaurantLink.current = link || null
-    try {
-      const recent: unknown = JSON.parse(localStorage.getItem('esr_recent_restaurants') || '[]')
-      const recentIds = Array.isArray(recent)
-        ? recent.filter((id): id is string => typeof id === 'string')
-        : []
-      localStorage.setItem(
-        'esr_recent_restaurants',
-        JSON.stringify([restaurantId, ...recentIds.filter((id) => id !== restaurantId)].slice(0, 5))
-      )
-      window.dispatchEvent(new Event('esr-recent-restaurants-updated'))
-    } catch (error) {
-      console.error('Could not update recently viewed restaurants:', error)
-    }
+    rememberRecentRestaurant(restaurantId)
 
     window.history.pushState(null, '', `#restaurant/${encodeURIComponent(restaurantId)}`)
     setSelectedRestaurantId(restaurantId)

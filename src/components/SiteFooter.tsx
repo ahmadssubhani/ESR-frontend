@@ -4,7 +4,7 @@ import Link from 'next/link'
 
 const exploreLinks = [
   { href: '/user/offers', label: 'Offers' },
-  { href: '/user/foodies-feed', label: 'Reviews' },
+  { href: '/user/foodies-feed', label: 'Foodie Feed' },
   { href: '/user/offers?tab=esr-blog', label: 'ESR Bloggers' },
   { href: '/user/saved', label: 'Saved' },
 ]
