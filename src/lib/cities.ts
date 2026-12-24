@@ -1,6 +1,7 @@
 /**
  * Cities, areas and food categories offered in the UI.
- * Coordinates are approximate city centres. Add a city = add one object here.
+ * ESR covers Lahore only for now. Coordinates are approximate city centres.
+ * Add a city = add one object here (and its areas below).
  */
 export type City = {
   slug: string
@@ -20,28 +21,8 @@ export const CITIES: City[] = [
     lat: 31.5204,
     lng: 74.3587,
     radiusM: 30000,
-    areas: ['DHA', 'Gulberg', 'Johar Town', 'Model Town', 'Bahria Town', 'Liberty Market', 'Emporium Mall'],
+    areas: ['DHA', 'Gulberg', 'Johar Town', 'Model Town', 'Bahria Town', 'Wapda Town', 'Liberty Market', 'Emporium Mall'],
   },
-  {
-    slug: 'karachi',
-    name: 'Karachi',
-    lat: 24.8607,
-    lng: 67.0011,
-    radiusM: 35000,
-    areas: ['Clifton', 'DHA', 'Gulshan-e-Iqbal', 'Bahadurabad', 'North Nazimabad', 'Saddar'],
-  },
-  {
-    slug: 'islamabad',
-    name: 'Islamabad',
-    lat: 33.6844,
-    lng: 73.0479,
-    radiusM: 25000,
-    areas: ['F-6', 'F-7', 'F-10', 'G-11', 'Blue Area', 'E-11', 'Bahria Town'],
-  },
-  { slug: 'rawalpindi', name: 'Rawalpindi', lat: 33.5651, lng: 73.0169, radiusM: 20000, areas: ['Saddar', 'Bahria Town', 'Satellite Town'] },
-  { slug: 'faisalabad', name: 'Faisalabad', lat: 31.4504, lng: 73.135, radiusM: 20000, areas: ['D Ground', 'Peoples Colony', 'Millat Chowk'] },
-  { slug: 'multan', name: 'Multan', lat: 30.1575, lng: 71.5249, radiusM: 20000, areas: [] },
-  { slug: 'gujranwala', name: 'Gujranwala', lat: 32.1877, lng: 74.1945, radiusM: 20000, areas: [] },
 ]
 
 /**
@@ -60,20 +41,7 @@ const AREA_GEO: Record<string, AreaGeo> = {
   'lahore:bahria town': { lat: 31.3667, lng: 74.1833, radiusM: 7000 },
   'lahore:liberty market': { lat: 31.5119, lng: 74.3448, radiusM: 800 },
   'lahore:emporium mall': { lat: 31.4676, lng: 74.2655, radiusM: 500 },
-
-  'karachi:clifton': { lat: 24.8138, lng: 67.03, radiusM: 4000 },
-  'karachi:dha': { lat: 24.8, lng: 67.07, radiusM: 6000 },
-  'karachi:gulshan-e-iqbal': { lat: 24.9215, lng: 67.0924, radiusM: 4000 },
-  'karachi:bahadurabad': { lat: 24.8828, lng: 67.0695, radiusM: 1500 },
-  'karachi:north nazimabad': { lat: 24.939, lng: 67.04, radiusM: 3000 },
-  'karachi:saddar': { lat: 24.856, lng: 67.0135, radiusM: 2000 },
-
-  'islamabad:f-6': { lat: 33.7294, lng: 73.076, radiusM: 1200 },
-  'islamabad:f-7': { lat: 33.7216, lng: 73.0553, radiusM: 1200 },
-  'islamabad:f-10': { lat: 33.695, lng: 73.013, radiusM: 1200 },
-  'islamabad:g-11': { lat: 33.668, lng: 72.983, radiusM: 1500 },
-  'islamabad:blue area': { lat: 33.71, lng: 73.06, radiusM: 1500 },
-  'islamabad:e-11': { lat: 33.7, lng: 72.978, radiusM: 1500 },
+  'lahore:wapda town': { lat: 31.4325, lng: 74.2675, radiusM: 2500 },
 }
 
 export function getAreaGeo(citySlug: string, area: string): AreaGeo | undefined {

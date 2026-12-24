@@ -227,7 +227,6 @@ export default function RestaurantDetailView({
     const sorted = [...reviews]
     if (reviewSort === 'highest') return sorted.sort((a, b) => (b.rating_overall || 0) - (a.rating_overall || 0))
     if (reviewSort === 'lowest') return sorted.sort((a, b) => (a.rating_overall || 0) - (b.rating_overall || 0))
-    if (reviewSort === 'helpful') return sorted.sort((a, b) => (b.helpful_count || 0) - (a.helpful_count || 0))
     return sorted.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
   }, [reviewSort, reviews])
 
@@ -239,7 +238,6 @@ export default function RestaurantDetailView({
     recent: 'Most recent',
     highest: 'Highest rated',
     lowest: 'Lowest rated',
-    helpful: 'Most helpful',
   }
 
   async function toggleRestaurantFollow() {
@@ -426,6 +424,9 @@ export default function RestaurantDetailView({
         </section>
       )}
 
+      {/* Shown only once diners have reviewed this restaurant (reviews come from Avail discount). */}
+      {reviewsError && reviews.length === 0 && <p role="status" className="text-sm text-[var(--muted)]">{reviewsError}</p>}
+      {reviews.length > 0 && (
       <section className="esr-reviews space-y-4 sm:space-y-5" aria-labelledby="diner-reviews-title">
         <div className="esr-review-summary grid gap-4 rounded-[20px] border border-[var(--border)] p-5 sm:grid-cols-[1fr_auto] sm:items-center sm:p-6">
           <div>
@@ -447,13 +448,11 @@ export default function RestaurantDetailView({
             <option value="recent">Most recent</option>
             <option value="highest">Highest rated</option>
             <option value="lowest">Lowest rated</option>
-            <option value="helpful">Most helpful</option>
           </select>
             <ChevronDown aria-hidden="true" size={18} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[var(--plum)]" />
           </div>
         </div>
         <p className="sr-only" aria-live="polite" aria-atomic="true">{reviewSortAnnouncement}</p>
-        {reviewsError && <p role="status" className="text-sm text-[var(--muted)]">{reviewsError}</p>}
         {sortedReviews.length ? (
           <ul className="m-0 flex list-none flex-col gap-3 p-0 sm:gap-4">
             {sortedReviews.slice(0, visibleReviewCount).map((review) => {
@@ -489,7 +488,7 @@ export default function RestaurantDetailView({
               )
             })}
           </ul>
-        ) : !reviewsError ? <p className="text-sm text-[var(--muted)]">No reviews have been shared yet.</p> : null}
+        ) : null}
         {sortedReviews.length > visibleReviewCount && (
           <div className="flex justify-center">
             <button type="button" onClick={() => setVisibleReviewCount((count) => count + 6)} className="min-h-11 rounded-full border border-[var(--border)] px-5 text-sm font-semibold text-[var(--plum)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--crimson)]">
@@ -498,6 +497,7 @@ export default function RestaurantDetailView({
           </div>
         )}
       </section>
+      )}
     </main>
   )
 }

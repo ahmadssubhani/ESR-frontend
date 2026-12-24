@@ -35,5 +35,6 @@ export default async function LandingPage({
     redirect(`/auth/callback?${query.toString()}`)
   }
 
-  redirect('/auth/signup')
+  // Everyone can browse; an account is only needed to avail a discount.
+  redirect('/user/offers')
 }

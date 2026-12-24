@@ -34,11 +34,9 @@ export default function UserNav({ profile }: Props) {
   const isSignedIn = Boolean(navProfile)
   const isRestaurantAccount = navProfile?.role === 'restaurant' || navProfile?.role === 'owner'
   const isCustomerAccount = navProfile?.role === 'customer' || navProfile?.role === 'diner'
-  const homeHref = isRestaurantAccount
-    ? '/restaurant/overview'
-    : isCustomerAccount
-      ? '/user/offers'
-      : '/auth/login'
+  // Diners and visitors who are not signed in browse the same pages; only discounts need an account.
+  const showDinerLinks = isCustomerAccount || !isSignedIn
+  const homeHref = isRestaurantAccount ? '/restaurant/overview' : '/user/offers'
   const accountLoading = profileLoading
 
   useEffect(() => {
@@ -153,7 +151,7 @@ export default function UserNav({ profile }: Props) {
             <Link
               href={homeHref}
               className="group flex shrink-0 flex-col leading-none"
-              aria-label={isRestaurantAccount ? 'ESR restaurant workspace' : isCustomerAccount ? 'ESR Discover' : 'ESR sign in'}
+              aria-label={isRestaurantAccount ? 'ESR restaurant workspace' : 'ESR Discover'}
             >
               <span className="esr-serif text-[1.7rem] font-bold tracking-tight">
                 esr<span className="text-[var(--gold)]">.</span>
@@ -163,7 +161,7 @@ export default function UserNav({ profile }: Props) {
               </span>
             </Link>
 
-            {isCustomerAccount && <nav aria-label="Main navigation" className="hidden items-center gap-1 md:flex">
+            {showDinerLinks && <nav aria-label="Main navigation" className="hidden items-center gap-1 md:flex">
               <Link
                 href="/user/offers"
                 aria-current={isDiscover ? 'page' : undefined}
@@ -180,7 +178,7 @@ export default function UserNav({ profile }: Props) {
                   isFeed ? 'text-[var(--crimson)]' : 'text-[var(--plum)] hover:bg-[var(--surface-muted)]'
                 }`}
               >
-                Foodie Feed
+                Reviews
               </Link>
               <Link
                 href="/user/saved"
@@ -273,7 +271,7 @@ export default function UserNav({ profile }: Props) {
             className="border-t border-[var(--border)] bg-[var(--background)] px-4 py-3 md:hidden"
           >
             <div className="mx-auto flex max-w-7xl flex-col gap-1">
-              {isCustomerAccount && (
+              {showDinerLinks && (
                 <>
                   <Link
                     href="/user/offers"
@@ -289,7 +287,7 @@ export default function UserNav({ profile }: Props) {
                     onClick={() => setMobileMenuOpen(false)}
                     className="flex min-h-11 items-center gap-3 rounded-xl px-3 font-semibold text-[var(--plum)] hover:bg-white"
                   >
-                    <MessageSquare aria-hidden="true" size={18} /> Foodie Feed
+                    <MessageSquare aria-hidden="true" size={18} /> Reviews
                   </Link>
                   <Link
                     href="/user/saved"

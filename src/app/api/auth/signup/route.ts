@@ -4,7 +4,6 @@ import { cookies } from 'next/headers'
 import type { Database } from '@/types/database'
 import { createAdminClient, SUPABASE_ANON_KEY, SUPABASE_URL } from '@/lib/supabase/server'
 import { jsonApi } from '@/lib/api/cors'
-import { isProfileGender } from '@/lib/profile-gender'
 
 export async function OPTIONS(request: NextRequest) {
   return jsonApi(request, null, { status: 204 })
@@ -16,21 +15,12 @@ export async function POST(request: NextRequest) {
     return jsonApi(request, { error: 'Invalid signup details' }, { status: 400 })
   }
   const details = body as Record<string, unknown>
-  if (
-    (details.full_name != null && typeof details.full_name !== 'string')
-    || (details.phone != null && typeof details.phone !== 'string')
-  ) {
-    return jsonApi(request, { error: 'full_name and phone must be strings' }, { status: 400 })
+  if (details.full_name != null && typeof details.full_name !== 'string') {
+    return jsonApi(request, { error: 'full_name must be a string' }, { status: 400 })
   }
   const email = typeof details.email === 'string' ? details.email.trim().toLowerCase() : ''
   const password = typeof details.password === 'string' ? details.password : ''
   const fullName = typeof details.full_name === 'string' ? details.full_name.trim() : ''
-  const phone = typeof details.phone === 'string' ? details.phone.trim() : ''
-  const genderValue = details.gender == null || details.gender === '' ? null : details.gender
-  if (genderValue !== null && !isProfileGender(genderValue)) {
-    return jsonApi(request, { error: 'gender must be a supported profile option' }, { status: 400 })
-  }
-  const gender = genderValue
   const role = details.role === 'restaurant'
     ? 'restaurant'
     : details.role === 'customer' || details.role == null
@@ -52,17 +42,18 @@ export async function POST(request: NextRequest) {
   const restaurantDetails = details.restaurant && typeof details.restaurant === 'object'
     ? details.restaurant as Record<string, unknown>
     : null
+  // ESR is Lahore-only for now, so the city defaults to Lahore. The restaurant phone is optional.
   const restaurant = role === 'restaurant'
     ? {
         name: typeof restaurantDetails?.name === 'string' ? restaurantDetails.name.trim() : '',
         phone_number: typeof restaurantDetails?.phone_number === 'string' ? restaurantDetails.phone_number.trim() : '',
-        city: typeof restaurantDetails?.city === 'string' ? restaurantDetails.city.trim() : '',
+        city: typeof restaurantDetails?.city === 'string' && restaurantDetails.city.trim() ? restaurantDetails.city.trim() : 'Lahore',
         area: typeof restaurantDetails?.area === 'string' ? restaurantDetails.area.trim() : '',
         address: typeof restaurantDetails?.address === 'string' ? restaurantDetails.address.trim() : '',
       }
     : null
-  if (restaurant && Object.values(restaurant).some((value) => !value)) {
-    return jsonApi(request, { error: 'Restaurant name, phone, city, area and address are required' }, { status: 400 })
+  if (restaurant && (!restaurant.name || !restaurant.area || !restaurant.address)) {
+    return jsonApi(request, { error: 'Restaurant name, area and address are required' }, { status: 400 })
   }
 
   let adminClient: Awaited<ReturnType<typeof createAdminClient>>
@@ -92,8 +83,6 @@ export async function POST(request: NextRequest) {
     options: {
       data: {
         ...(fullName ? { full_name: fullName } : {}),
-        ...(phone ? { phone } : {}),
-        ...(gender ? { gender } : {}),
         role,
       },
       emailRedirectTo: new URL(`/auth/callback?role=${role}`, request.url).toString(),
@@ -118,7 +107,7 @@ export async function POST(request: NextRequest) {
   const createdAuthUser = true
   const { data: existingProfile, error: profileLookupError } = await adminClient
     .from('profiles')
-    .select('id, email, full_name, phone, gender, location, image_url, restaurant_id, status')
+    .select('id, email, full_name, phone, location, image_url, restaurant_id, status')
     .eq('id', user.id)
     .maybeSingle()
   if (profileLookupError) {
@@ -177,8 +166,6 @@ export async function POST(request: NextRequest) {
         id: user.id,
         email,
         full_name: fullName || email.split('@')[0],
-        phone: phone || null,
-        gender,
         role,
         status: 'active',
       })
@@ -193,8 +180,6 @@ export async function POST(request: NextRequest) {
   } else {
     const profileUpdate: Database['public']['Tables']['profiles']['Update'] = {}
     if (!existingProfile.full_name && fullName) profileUpdate.full_name = fullName
-    if (!existingProfile.phone && phone) profileUpdate.phone = phone
-    if (!existingProfile.gender && gender) profileUpdate.gender = gender
     if (Object.keys(profileUpdate).length > 0) {
       profileUpdate.updated_at = new Date().toISOString()
       const { error: profileUpdateError } = await adminClient
@@ -216,8 +201,7 @@ export async function POST(request: NextRequest) {
         id: user.id,
         email: profile?.email || email,
         full_name: profile?.full_name || fullName || email.split('@')[0],
-        phone: profile?.phone || phone || null,
-        gender: profile?.gender || gender,
+        phone: profile?.phone || null,
         location: profile?.location || null,
         image_url: profile?.image_url || null,
       })
@@ -249,7 +233,7 @@ export async function POST(request: NextRequest) {
       .from('restaurants')
       .insert({
         name: restaurant.name,
-        phone_number: restaurant.phone_number,
+        phone_number: restaurant.phone_number || null,
         city: restaurant.city,
         area: restaurant.area,
         address: restaurant.address,

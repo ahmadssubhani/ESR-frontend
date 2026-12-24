@@ -12,6 +12,7 @@ export default async function PopularPage() {
     .select('id, name, city, area, cover_url, logo_url, category_names, categories(name), reviews(rating_overall, is_active)')
     .eq('is_active', true)
     .or(NOT_UNDER_REVIEW)
+    .ilike('city', 'lahore') // ESR covers Lahore only for now
   if (error) throw error
 
   type Row = {

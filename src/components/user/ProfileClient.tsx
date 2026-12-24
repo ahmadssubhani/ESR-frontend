@@ -7,11 +7,10 @@ import { useRouter } from 'next/navigation'
 import { AlertCircle, ArrowRight, Camera, UserRound } from 'lucide-react'
 import { toast } from 'sonner'
 import { ButtonLoader } from '@/components/ui/loader'
-import { isProfileGender, PROFILE_GENDER_OPTIONS } from '@/lib/profile-gender'
 import { signOutBrowserUser } from '@/lib/auth/browser-session'
 import { createClient } from '@/lib/supabase/client'
 import { AVATAR_BUCKET } from '@/lib/supabase/avatar-storage'
-import type { ProfileGender, Review, UserCoupon } from '@/types/database'
+import type { Review, UserCoupon } from '@/types/database'
 import PushNotifications from '@/components/user/PushNotifications'
 import RestaurantProfileSection, { type RestaurantProfile } from '@/components/user/RestaurantProfileSection'
 
@@ -49,7 +48,6 @@ interface ProfileProps {
     id: string
     full_name?: string
     phone?: string
-    gender?: ProfileGender | null
     email?: string
     role?: string
     image_url?: string
@@ -65,7 +63,6 @@ export default function ProfileClient({ profile, reviews, redemptions, showDinin
   const router = useRouter()
   const [fullName, setFullName] = useState(profile?.full_name || '')
   const [phone, setPhone] = useState(profile?.phone || '')
-  const [gender, setGender] = useState<ProfileGender | ''>(profile?.gender || '')
   const [avatarUrl, setAvatarUrl] = useState(profile?.image_url || '')
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false)
   const [avatarError, setAvatarError] = useState<string | null>(null)
@@ -148,7 +145,6 @@ export default function ProfileClient({ profile, reviews, redemptions, showDinin
         body: JSON.stringify({
           full_name: fullName,
           phone,
-          gender: gender || null,
           image_url: publicUrl,
         }),
       })
@@ -199,7 +195,6 @@ export default function ProfileClient({ profile, reviews, redemptions, showDinin
         body: JSON.stringify({
           full_name: fullName,
           phone,
-          gender: gender || null,
           image_url: avatarUrl || null,
         }),
       })
@@ -312,25 +307,6 @@ export default function ProfileClient({ profile, reviews, redemptions, showDinin
                 placeholder="+92 300 1234567"
                 className="esr-auth-input min-h-11 w-full rounded-lg px-3 text-sm"
               />
-            </div>
-            <div>
-              <label htmlFor="profile-gender" className="mb-2 block text-sm font-medium text-[var(--muted)]">
-                Gender <span className="font-normal">(optional)</span>
-              </label>
-              <select
-                id="profile-gender"
-                value={gender}
-                onChange={(event) => {
-                  const value = event.target.value
-                  setGender(value === '' || isProfileGender(value) ? value : '')
-                }}
-                className="esr-auth-input min-h-11 w-full rounded-lg px-3 text-sm"
-              >
-                <option value="">Not specified</option>
-                {PROFILE_GENDER_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
-                ))}
-              </select>
             </div>
             <div>
               <label htmlFor="profile-email" className="mb-2 block text-sm font-medium text-[var(--muted)]">

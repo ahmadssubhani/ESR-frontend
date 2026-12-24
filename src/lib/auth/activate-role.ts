@@ -25,7 +25,7 @@ export async function activateAccountRole(
   const adminClient = await createAdminClient()
   const { data: profile, error: profileError } = await adminClient
     .from('profiles')
-    .select('email, full_name, phone, gender, location, image_url, restaurant_id, status')
+    .select('email, full_name, phone, location, image_url, restaurant_id, status')
     .eq('id', userId)
     .maybeSingle()
 
@@ -81,7 +81,6 @@ export async function activateAccountRole(
                 email: profile.email ?? options.user?.email ?? null,
                 full_name: profile.full_name ?? metaName ?? options.user?.email?.split('@')[0] ?? null,
                 phone: profile.phone ?? null,
-                gender: profile.gender ?? null,
                 location: profile.location ?? null,
                 image_url: profile.image_url ?? metaAvatar,
               },

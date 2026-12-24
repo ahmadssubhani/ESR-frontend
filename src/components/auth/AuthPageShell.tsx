@@ -14,7 +14,7 @@ export default function AuthPageShell({ title, description, children, size = 'co
       <AuthRecoveryWatcher />
       <div className={`w-full ${size === 'wide' ? 'max-w-xl' : 'max-w-[460px]'}`}>
         <header className="mb-6 text-center">
-          <p className="esr-eyebrow">ESR Pakistan</p>
+          <p className="esr-eyebrow">ESR Lahore</p>
           <h1 className="mt-3 text-4xl font-normal sm:text-5xl">{title}</h1>
           <p className="mx-auto mt-3 max-w-md text-base leading-7 text-[var(--muted)]">{description}</p>
         </header>

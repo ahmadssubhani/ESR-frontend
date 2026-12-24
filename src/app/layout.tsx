@@ -94,7 +94,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
     ? '/user/offers'
     : profile?.role === 'restaurant' || profile?.role === 'owner'
       ? '/restaurant/overview'
-      : '/auth/login'
+      : '/user/offers'
 
   return (
     <html lang="en" className={`${dmSans.variable} ${fraunces.variable} h-full antialiased`}>
@@ -107,7 +107,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           <UserNav profile={profile} />
         </Suspense>
         <div id="main-content" tabIndex={-1} className="flex-1 outline-none">{children}</div>
-        <SiteFooter homeHref={homeHref} showCustomerLinks={hasCustomerMembership} signedIn={Boolean(user)} />
+        <SiteFooter homeHref={homeHref} showCustomerLinks={hasCustomerMembership || !user} signedIn={Boolean(user)} />
         <Toaster />
       </body>
     </html>

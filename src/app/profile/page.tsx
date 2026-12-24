@@ -61,7 +61,6 @@ export default async function ProfilePage() {
     id: profile?.id ?? user.id,
     full_name: getProfileDisplayName(user, profile?.full_name ?? ensured?.full_name),
     phone: profile?.phone ?? undefined,
-    gender: profile?.gender ?? null,
     email: user.email ?? profile?.email ?? undefined,
     role,
     image_url: profile?.image_url ?? ensured?.image_url ?? metaAvatar ?? undefined,

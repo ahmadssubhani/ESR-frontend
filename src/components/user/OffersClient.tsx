@@ -831,14 +831,14 @@ export default function OffersClient({ featured = [], bumper = [], initialOffers
     <div className="esr-discover relative mx-auto max-w-[1140px] space-y-8 px-4 py-6 sm:px-6 lg:py-10">
       <section className="grid items-center gap-8 lg:grid-cols-[1fr_0.95fr] lg:gap-12" aria-labelledby="discover-title">
         <div className="py-2">
-          <p className="esr-eyebrow">Pakistan, let&apos;s eat well</p>
+          <p className="esr-eyebrow">Lahore, let&apos;s eat well</p>
           <h1 id="discover-title" className="mt-4 max-w-2xl text-4xl font-bold leading-[1.08] sm:text-5xl lg:text-6xl">
             Your city.<br />
             Your favourites.<br />
             <em className="font-normal text-[var(--crimson)]">More to savour.</em>
           </h1>
           <p className="mt-5 max-w-xl text-base leading-7 text-[var(--muted)] sm:text-lg">
-            From Karachi&apos;s best karahi to Lahore&apos;s favourite tables — discover local restaurants,
+            From Lahore&apos;s best karahi to its favourite family tables — discover local restaurants,
             share an honest review and enjoy a discount on your next meal.
           </p>
         </div>

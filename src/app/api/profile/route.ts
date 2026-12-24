@@ -1,7 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient, createAdminClient, getApiUser } from '@/lib/supabase/server'
-import { isProfileGender } from '@/lib/profile-gender'
-import type { ProfileGender } from '@/types/database'
 
 export async function GET() {
   const supabase = await createClient()
@@ -10,7 +8,7 @@ export async function GET() {
 
   const { data, error } = await supabase
     .from('profiles')
-    .select('*')
+    .select('id, email, full_name, phone, location, image_url, role, restaurant_id, status, created_at, updated_at')
     .eq('id', user.id)
     .single()
 
@@ -29,7 +27,7 @@ export async function PUT(request: NextRequest) {
   }
   const details = body as Record<string, unknown>
   // Only fields present in the request are changed; omitted fields keep their current value.
-  const update: { full_name?: string; phone?: string | null; gender?: ProfileGender | null; image_url?: string | null; updated_at: string } = {
+  const update: { full_name?: string; phone?: string | null; image_url?: string | null; updated_at: string } = {
     updated_at: new Date().toISOString(),
   }
   if ('full_name' in details && details.full_name != null && details.full_name !== '') {
@@ -43,13 +41,6 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: 'Enter a valid phone number.' }, { status: 400 })
     }
     update.phone = typeof details.phone === 'string' && details.phone.trim() ? details.phone.trim() : null
-  }
-  if ('gender' in details) {
-    const genderValue = details.gender == null || details.gender === '' ? null : details.gender
-    if (genderValue !== null && !isProfileGender(genderValue)) {
-      return NextResponse.json({ error: 'Choose a supported gender option.' }, { status: 400 })
-    }
-    update.gender = genderValue
   }
   if ('image_url' in details) {
     if (details.image_url !== null && (typeof details.image_url !== 'string' || !/^https:\/\//i.test(details.image_url))) {

@@ -1,149 +1,113 @@
 import type { Metadata } from 'next'
-import FoodieFeedClient from '@/components/user/FoodieFeedClient'
-import { createClient } from '@/lib/supabase/server'
-import { requireUser } from '@/lib/auth/require-user'
-import {
-  DEFAULT_AVATAR,
-  buildFeedPosts,
-  mapDbStory,
-  storiesFromReviewPhotos,
-} from '@/lib/foodie-feed'
-import { loadFoodieFeedReviews, loadFoodieFeedStories } from '@/lib/load-foodie-feed'
-import type { FeedDiscount, FeedRestaurant, FeedStory } from '@/components/user/feed/types'
-
-const RESTAURANT_FIELDS = 'id, name, city, area, cover_url'
-
-type RestaurantRow = {
-  id: string
-  name: string
-  city: string | null
-  area: string | null
-  cover_url: string | null
-}
-
-function toFeedRestaurant(row: RestaurantRow): FeedRestaurant {
-  return {
-    id: row.id,
-    name: row.name,
-    city: row.city,
-    area: row.area,
-    image: row.cover_url,
-  }
-}
-
-function offerPercent(offer: { discount_percent: number | null; original_price: number; discounted_price: number }) {
-  if (offer.discount_percent && offer.discount_percent > 0) return Math.round(offer.discount_percent)
-  return offer.original_price > 0 ? Math.round(100 - (offer.discounted_price / offer.original_price) * 100) : 0
-}
+import Link from 'next/link'
+import { Avatar } from '@/components/ui/avatar'
+import { NOT_UNDER_REVIEW } from '@/lib/restaurant-visibility'
+import { createServiceClient } from '@/lib/supabase/server'
 
 export const metadata: Metadata = {
-  title: 'Foodie Feed | ESR',
-  description: 'Read diner reviews from food lovers around Pakistan.',
+  title: 'Reviews | ESR',
+  description: 'The latest diner reviews of restaurants in Lahore.',
 }
 
-export default async function FoodieFeedPage() {
-  const supabase = await createClient()
-  const user = await requireUser(supabase, '/auth/login?role=customer&next=%2Fuser%2Ffoodies-feed')
+type One<T> = T | T[] | null
 
-  const nowIso = new Date().toISOString()
-  const [profileResult, restaurantsResult, reviewRows, storyRows, discountResult] = await Promise.all([
-    supabase.from('profiles').select('full_name, image_url').eq('id', user.id).maybeSingle(),
-    supabase
-      .from('restaurants')
-      .select(RESTAURANT_FIELDS)
-      .eq('is_active', true)
-      .order('name')
-      .limit(200),
-    loadFoodieFeedReviews(),
-    loadFoodieFeedStories(),
-    supabase
-      .from('offers')
-      .select(`id, name, discount_percent, original_price, discounted_price, created_at, restaurants!inner(${RESTAURANT_FIELDS}, is_active)`)
-      .eq('is_esr_default', false)
-      .eq('approval_status', true)
-      .eq('is_redeemable', true)
-      .eq('is_bumper', false)
-      .eq('status', 'active')
-      .eq('restaurants.is_active', true)
-      .lte('valid_from', nowIso)
-      .gte('valid_till', nowIso)
-      .order('created_at', { ascending: false })
-      .limit(30),
-  ])
-  if (profileResult.error) throw profileResult.error
-  if (restaurantsResult.error) throw restaurantsResult.error
-  if (discountResult.error) throw discountResult.error
+type ReviewRow = {
+  id: string
+  comment: string | null
+  rating_overall: number | null
+  created_at: string
+  profiles: One<{ full_name: string | null; image_url: string | null }>
+  restaurants: One<{ id: string; name: string; area: string | null }>
+  review_images: { image_url: string }[] | null
+  review_responses: One<{ response: string | null }>
+}
 
-  const restaurants = (restaurantsResult.data || []).map(toFeedRestaurant)
+const one = <T,>(value: One<T>): T | null => (Array.isArray(value) ? value[0] ?? null : value)
+const PK_DATE = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Karachi', day: '2-digit', month: 'short', year: 'numeric' })
 
-  // One entry per restaurant (its best live offer), newest restaurants first.
-  const latestDiscounts: FeedDiscount[] = []
-  const embeddedRestaurant = (row: { restaurants: unknown }) =>
-    (Array.isArray(row.restaurants) ? row.restaurants[0] : row.restaurants) as RestaurantRow | null
-  for (const offer of discountResult.data || []) {
-    const restaurant = embeddedRestaurant(offer)
-    if (!restaurant || latestDiscounts.some((item) => item.restaurantId === restaurant.id)) continue
-    const best = (discountResult.data || [])
-      .filter((row) => embeddedRestaurant(row)?.id === restaurant.id)
-      .reduce((top, row) => (offerPercent(row) > offerPercent(top) ? row : top), offer)
-    if (offerPercent(best) <= 0) continue
-    latestDiscounts.push({
-      id: best.id,
-      name: best.name,
-      restaurantId: restaurant.id,
-      restaurantName: restaurant.name,
-      city: restaurant.city,
-      image: restaurant.cover_url,
-      discountPercent: offerPercent(best),
-    })
-    if (latestDiscounts.length === 3) break
-  }
-
-  // "For you": restaurants the community is talking about that this diner has not reviewed yet,
-  // then partner restaurants with live discounts, then the rest of the catalogue.
-  const reviewedByMe = new Set(
-    reviewRows.filter((row) => row.user_id === user.id).map((row) => row.restaurants?.id).filter(Boolean)
-  )
-  const buzz = new Map<string, number>()
-  for (const row of reviewRows) {
-    const id = row.restaurants?.id
-    if (id && !reviewedByMe.has(id)) buzz.set(id, (buzz.get(id) || 0) + 1 + (row.rating_overall || 0) / 5)
-  }
-  const restaurantById = new Map(restaurants.map((restaurant) => [restaurant.id, restaurant]))
-  const forYouIds = [
-    ...[...buzz.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id),
-    ...latestDiscounts.map((discount) => discount.restaurantId),
-    ...restaurants.map((restaurant) => restaurant.id),
-  ]
-  const forYou: FeedRestaurant[] = []
-  for (const id of new Set(forYouIds)) {
-    const restaurant = restaurantById.get(id)
-    if (restaurant && !reviewedByMe.has(id)) forYou.push(restaurant)
-    if (forYou.length === 6) break
-  }
-
-  const postedStories = storyRows.map(mapDbStory)
-  const initialStories: FeedStory[] = [
-    ...postedStories,
-    ...storiesFromReviewPhotos(reviewRows).filter(
-      (story) => !postedStories.some((posted) => posted.userId === story.userId)
-    ),
-  ]
-  const initialPosts = buildFeedPosts(reviewRows, user.id)
-  const currentUser = {
-    id: user.id,
-    name: profileResult.data?.full_name || 'You',
-    avatar: profileResult.data?.image_url || DEFAULT_AVATAR,
-  }
+/** Feed = the latest diner reviews, newest first. Open to everyone; no likes, comments or stories. */
+export default async function ReviewsFeedPage() {
+  // Server-side read, so visitors who are not signed in also see reviewer names. Only public
+  // fields are selected: the reviewer's display name and photo, never email or phone.
+  const supabase = createServiceClient()
+  const { data, error } = await supabase
+    .from('reviews')
+    .select('id, comment, rating_overall, created_at, profiles!reviews_user_id_fkey(full_name, image_url), restaurants!inner(id, name, area), review_images(image_url), review_responses(response)')
+    .eq('is_active', true)
+    .eq('restaurants.is_active', true)
+    .or(NOT_UNDER_REVIEW, { referencedTable: 'restaurants' })
+    .order('created_at', { ascending: false })
+    .limit(50)
+  if (error) throw error
+  const reviews = (data || []) as unknown as ReviewRow[]
 
   return (
-    <FoodieFeedClient
-      initialStories={initialStories}
-      initialPosts={initialPosts}
-      currentUser={currentUser}
-      restaurants={restaurants}
-      forYou={forYou}
-      latestDiscounts={latestDiscounts}
-    />
+    <section className="mx-auto max-w-3xl space-y-6" aria-labelledby="feed-title">
+      <header>
+        <p className="esr-eyebrow">What diners are saying</p>
+        <h1 id="feed-title" className="esr-serif mt-2 text-3xl font-semibold text-[var(--plum)]">Latest reviews</h1>
+      </header>
+
+      {reviews.length === 0 ? (
+        <div className="rounded-2xl border border-[var(--border)] bg-white p-6 text-center sm:p-8">
+          <h2 className="esr-serif text-xl font-semibold text-[var(--plum)]">No reviews yet</h2>
+          <p className="mt-2 text-sm text-[var(--muted)]">Open a restaurant, tap Avail discount and review your meal. Your review shows up here.</p>
+          <Link href="/user/offers" className="esr-primary-button mt-5 inline-flex min-h-11 items-center justify-center rounded-full px-5 text-sm font-semibold">
+            Discover restaurants
+          </Link>
+        </div>
+      ) : (
+        <ul className="m-0 flex list-none flex-col gap-4 p-0">
+          {reviews.map((review) => {
+            const profile = one(review.profiles)
+            const restaurant = one(review.restaurants)
+            const reply = one(review.review_responses)?.response
+            const name = profile?.full_name || 'ESR diner'
+            const date = new Date(review.created_at)
+            return (
+              <li key={review.id} className="esr-card space-y-4 rounded-2xl p-5 sm:p-6">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-start gap-3">
+                    <Avatar name={name} src={profile?.image_url} />
+                    <div className="min-w-0">
+                      <p className="text-base font-bold text-[var(--plum)]">{name}</p>
+                      <p className="mt-1 text-sm text-[var(--muted)]">
+                        {restaurant ? (
+                          <Link href={`/restaurants/${restaurant.id}`} className="font-semibold text-[var(--crimson)] underline-offset-2 hover:underline">
+                            {restaurant.name}{restaurant.area ? `, ${restaurant.area}` : ''}
+                          </Link>
+                        ) : 'Restaurant'}
+                        {' · '}
+                        <time dateTime={review.created_at}>{Number.isNaN(date.getTime()) ? '' : PK_DATE.format(date)}</time>
+                      </p>
+                    </div>
+                  </div>
+                  {review.rating_overall != null && (
+                    <div role="img" aria-label={`Rated ${review.rating_overall} out of 5`} className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full bg-[var(--surface-muted)] px-3 text-sm font-bold text-[var(--plum)]">
+                      <span aria-hidden="true">★</span> {review.rating_overall.toFixed(1)}
+                    </div>
+                  )}
+                </div>
+                {review.comment && <p className="text-base leading-[1.6] text-[var(--plum)]">{review.comment}</p>}
+                {review.review_images?.length ? (
+                  <div className="flex gap-2 overflow-x-auto">
+                    {review.review_images.slice(0, 4).map((image) => (
+                      // eslint-disable-next-line @next/next/no-img-element -- review photos come from storage
+                      <img key={image.image_url} src={image.image_url} alt={`Photo from ${name}'s review`} loading="lazy" className="h-28 w-28 shrink-0 rounded-xl object-cover" />
+                    ))}
+                  </div>
+                ) : null}
+                {reply && (
+                  <div className="rounded-r-xl border-l-[3px] border-[var(--crimson)] bg-[var(--surface-soft)] p-4">
+                    <p className="font-bold text-[var(--plum)]">Restaurant response</p>
+                    <p className="mt-1 text-sm leading-6 text-[var(--plum)]">{reply}</p>
+                  </div>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </section>
   )
 }

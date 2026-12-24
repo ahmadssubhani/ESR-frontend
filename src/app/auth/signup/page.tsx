@@ -9,7 +9,7 @@ import AuthPageShell from '@/components/auth/AuthPageShell'
 import { clearBrowserCookie, RECOVERY_COOKIE } from '@/lib/auth/auth-cookies'
 import { toast } from 'sonner'
 import { ButtonLoader } from '@/components/ui/loader'
-import { PROFILE_GENDER_OPTIONS } from '@/lib/profile-gender'
+import { startGoogleSignIn } from '@/lib/auth/google-sign-in'
 
 type AccountType = 'customer' | 'restaurant'
 
@@ -18,12 +18,9 @@ function SignupForm() {
   const accountType: AccountType = searchParams.get('role') === 'restaurant' ? 'restaurant' : 'customer'
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
-  const [phone, setPhone] = useState('')
-  const [gender, setGender] = useState('')
   const [password, setPassword] = useState('')
   const [restaurantName, setRestaurantName] = useState('')
   const [restaurantPhone, setRestaurantPhone] = useState('')
-  const [city, setCity] = useState('')
   const [area, setArea] = useState('')
   const [address, setAddress] = useState('')
   const [loading, setLoading] = useState(false)
@@ -54,15 +51,13 @@ function SignupForm() {
           role: accountType,
           full_name: fullName.trim(),
           email: email.trim(),
-          phone: phone.trim(),
-          gender: gender || null,
           password,
           ...(accountType === 'restaurant'
             ? {
                 restaurant: {
                   name: restaurantName.trim(),
                   phone_number: restaurantPhone.trim(),
-                  city: city.trim(),
+                  city: 'Lahore',
                   area: area.trim(),
                   address: address.trim(),
                 },
@@ -88,6 +83,20 @@ function SignupForm() {
       setStatus(`Error: ${message}`)
       toast.error(message)
     } finally {
+      setLoading(false)
+    }
+  }
+
+  async function handleGoogle() {
+    setLoading(true)
+    setError('')
+    try {
+      await startGoogleSignIn('customer', '/user/offers')
+    } catch (googleError) {
+      const message = googleError instanceof Error ? googleError.message : 'Could not start Google sign-in.'
+      setError(message)
+      setStatus(`Error: ${message}`)
+      toast.error(message)
       setLoading(false)
     }
   }
@@ -158,19 +167,6 @@ function SignupForm() {
               <input id="signup-email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required aria-describedby={error ? 'signup-error' : undefined} className="esr-auth-input min-h-12 w-full rounded-xl px-4 text-base" />
             </div>
             <div>
-              <label htmlFor="signup-phone" className="mb-2 block text-base font-semibold text-[var(--plum)]">Mobile number</label>
-              <input id="signup-phone" type="tel" autoComplete="tel" value={phone} onChange={(event) => setPhone(event.target.value)} required aria-describedby={error ? 'signup-error' : undefined} placeholder="+92 300 1234567" className="esr-auth-input min-h-12 w-full rounded-xl px-4 text-base" />
-            </div>
-            <div>
-              <label htmlFor="signup-gender" className="mb-2 block text-base font-semibold text-[var(--plum)]">Gender <span className="font-normal text-[var(--muted)]">(optional)</span></label>
-              <select id="signup-gender" value={gender} onChange={(event) => setGender(event.target.value)} className="esr-auth-input min-h-12 w-full rounded-xl px-4 text-base">
-                <option value="">Not specified</option>
-                {PROFILE_GENDER_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
-                ))}
-              </select>
-            </div>
-            <div>
               <label htmlFor="signup-password" className="mb-2 block text-base font-semibold text-[var(--plum)]">Password</label>
               <PasswordInput id="signup-password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={8} aria-describedby={error ? 'signup-error' : 'signup-password-help'} className="esr-auth-input min-h-12 w-full rounded-xl px-4 text-base" />
               <p id="signup-password-help" className="mt-2 text-sm text-[var(--muted)]">At least 8 characters</p>
@@ -178,28 +174,22 @@ function SignupForm() {
 
             {accountType === 'restaurant' && (
               <div className="space-y-4 border-t border-[var(--border)] pt-4">
-                <p className="text-sm leading-6 text-[var(--muted)]">Tell us about your restaurant. You&apos;ll be able to manage it as soon as your email is confirmed.</p>
+                <p className="text-sm leading-6 text-[var(--muted)]">Tell us about your restaurant in Lahore. You&apos;ll be able to manage it as soon as your email is confirmed.</p>
                 <div>
                   <label htmlFor="restaurant-name" className="mb-2 block text-base font-semibold text-[var(--plum)]">Restaurant name</label>
                   <input id="restaurant-name" type="text" value={restaurantName} onChange={(event) => setRestaurantName(event.target.value)} required className="esr-auth-input min-h-12 w-full rounded-xl px-4 text-base" />
                 </div>
                 <div>
-                  <label htmlFor="restaurant-phone" className="mb-2 block text-base font-semibold text-[var(--plum)]">Restaurant phone</label>
-                  <input id="restaurant-phone" type="tel" autoComplete="tel" value={restaurantPhone} onChange={(event) => setRestaurantPhone(event.target.value)} required className="esr-auth-input min-h-12 w-full rounded-xl px-4 text-base" />
-                </div>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="restaurant-city" className="mb-2 block text-base font-semibold text-[var(--plum)]">City</label>
-                    <input id="restaurant-city" type="text" value={city} onChange={(event) => setCity(event.target.value)} required className="esr-auth-input min-h-12 w-full rounded-xl px-4 text-base" />
-                  </div>
-                  <div>
-                    <label htmlFor="restaurant-area" className="mb-2 block text-base font-semibold text-[var(--plum)]">Area</label>
-                    <input id="restaurant-area" type="text" value={area} onChange={(event) => setArea(event.target.value)} required className="esr-auth-input min-h-12 w-full rounded-xl px-4 text-base" />
-                  </div>
+                  <label htmlFor="restaurant-area" className="mb-2 block text-base font-semibold text-[var(--plum)]">Area in Lahore</label>
+                  <input id="restaurant-area" type="text" value={area} onChange={(event) => setArea(event.target.value)} required placeholder="e.g. Gulberg, DHA, Wapda Town" className="esr-auth-input min-h-12 w-full rounded-xl px-4 text-base placeholder:text-[var(--muted)]" />
                 </div>
                 <div>
                   <label htmlFor="restaurant-address" className="mb-2 block text-base font-semibold text-[var(--plum)]">Street address</label>
                   <input id="restaurant-address" type="text" autoComplete="street-address" value={address} onChange={(event) => setAddress(event.target.value)} required className="esr-auth-input min-h-12 w-full rounded-xl px-4 text-base" />
+                </div>
+                <div>
+                  <label htmlFor="restaurant-phone" className="mb-2 block text-base font-semibold text-[var(--plum)]">Restaurant phone <span className="font-normal text-[var(--muted)]">(optional)</span></label>
+                  <input id="restaurant-phone" type="tel" autoComplete="tel" value={restaurantPhone} onChange={(event) => setRestaurantPhone(event.target.value)} className="esr-auth-input min-h-12 w-full rounded-xl px-4 text-base" />
                 </div>
               </div>
             )}
@@ -209,6 +199,19 @@ function SignupForm() {
             </button>
             <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">{status}</p>
           </form>
+
+          {accountType === 'customer' && (
+            <>
+              <div className="flex items-center gap-3" aria-hidden="true">
+                <div className="h-px flex-1 bg-[var(--border)]" />
+                <span className="text-sm font-medium text-[var(--muted)]">or</span>
+                <div className="h-px flex-1 bg-[var(--border)]" />
+              </div>
+              <button type="button" onClick={() => void handleGoogle()} disabled={loading} className="esr-outline-button flex min-h-12 w-full items-center justify-center gap-3 rounded-xl px-4 py-3 text-base font-semibold disabled:cursor-not-allowed disabled:opacity-60">
+                Continue with Google
+              </button>
+            </>
+          )}
         </section>
       )}
 

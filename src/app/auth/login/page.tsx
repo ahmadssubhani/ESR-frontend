@@ -4,7 +4,7 @@ import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import PasswordInput from '@/components/ui/password-input'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { AlertCircle } from 'lucide-react'
+import { AlertCircle, ChevronDown } from 'lucide-react'
 import AuthPageShell from '@/components/auth/AuthPageShell'
 import {
   clearBrowserCookie,
@@ -12,10 +12,10 @@ import {
   OAUTH_ROLE_COOKIE,
   RECOVERY_COOKIE,
   safeRedirectPath,
-  setBrowserCookie,
 } from '@/lib/auth/auth-cookies'
 import { createClient } from '@/lib/supabase/client'
 import { signOutBrowserUser } from '@/lib/auth/browser-session'
+import { startGoogleSignIn } from '@/lib/auth/google-sign-in'
 import { toast } from 'sonner'
 import { ButtonLoader } from '@/components/ui/loader'
 
@@ -183,21 +183,10 @@ function LoginForm() {
     setError('')
     setStatus('')
     try {
-      clearBrowserCookie(RECOVERY_COOKIE)
-      const supabase = createClient()
-
-      const nextPath = safeRedirectPath(
-        searchParams.get('next'),
-        accountType === 'restaurant' ? '/restaurant/overview' : '/user/offers'
+      await startGoogleSignIn(
+        accountType,
+        safeRedirectPath(searchParams.get('next'), accountType === 'restaurant' ? '/restaurant/overview' : '/user/offers')
       )
-      setBrowserCookie(OAUTH_ROLE_COOKIE, accountType, 600)
-      setBrowserCookie(OAUTH_NEXT_COOKIE, nextPath, 600)
-
-      const { error: oauthError } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: { redirectTo: `${window.location.origin}/auth/callback` },
-      })
-      if (oauthError) throw oauthError
     } catch (oauthError) {
       const message = oauthError instanceof Error ? oauthError.message : 'Failed to sign in with Google.'
       setError(message)
@@ -233,15 +222,18 @@ function LoginForm() {
         )}
         <div>
           <label htmlFor="login-role" className="mb-2 block text-base font-semibold text-[var(--plum)]">Sign in as</label>
-          <select
-            id="login-role"
-            value={accountType}
-            onChange={(event) => router.replace(`/auth/login?role=${event.target.value}`)}
-            className="esr-auth-input min-h-12 w-full rounded-xl px-4 text-base"
-          >
-            <option value="customer">Customer</option>
-            <option value="restaurant">Restaurant owner</option>
-          </select>
+          <span className="relative block">
+            <select
+              id="login-role"
+              value={accountType}
+              onChange={(event) => router.replace(`/auth/login?role=${event.target.value}`)}
+              className="esr-auth-input min-h-12 w-full appearance-none rounded-xl px-4 pr-11 text-base"
+            >
+              <option value="customer">Customer</option>
+              <option value="restaurant">Restaurant owner</option>
+            </select>
+            <ChevronDown aria-hidden="true" size={18} className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[var(--plum)]" />
+          </span>
         </div>
         <form onSubmit={handleLogin} className="space-y-4">
           {error && (

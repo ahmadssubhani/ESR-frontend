@@ -6,7 +6,7 @@ import { Compass, Heart, MessageSquareText, UserRound } from 'lucide-react'
 
 const TABS = [
   { href: '/user/offers', label: 'Discover', icon: Compass },
-  { href: '/user/foodies-feed', label: 'Feed', icon: MessageSquareText },
+  { href: '/user/foodies-feed', label: 'Reviews', icon: MessageSquareText },
   { href: '/user/saved', label: 'Saved', icon: Heart },
   { href: '/profile', label: 'Profile', icon: UserRound },
 ]

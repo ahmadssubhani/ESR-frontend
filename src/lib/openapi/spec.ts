@@ -107,7 +107,6 @@ export const openApiDocument = {
           email: { type: 'string' },
           full_name: { type: 'string', nullable: true },
           phone: { type: 'string', nullable: true },
-          gender: { type: 'string', nullable: true, enum: ['woman', 'man', 'non_binary', 'prefer_not_to_say'] },
           image_url: { type: 'string', nullable: true },
           role: { type: 'string', enum: ['customer', 'restaurant'] },
           restaurant_id: { type: 'string', format: 'uuid', nullable: true },
@@ -243,14 +242,12 @@ export const openApiDocument = {
             email: { type: 'string', format: 'email' },
             password: { type: 'string', minLength: 8 },
             full_name: { type: 'string' },
-            phone: { type: 'string' },
-            gender: { type: 'string', enum: ['woman', 'man', 'non_binary', 'prefer_not_to_say'] },
             role: { type: 'string', enum: ['customer', 'restaurant'], default: 'customer' },
             restaurant: {
-              type: 'object', description: 'Required when role is restaurant',
-              required: ['name', 'phone_number', 'city', 'area', 'address'],
+              type: 'object', description: 'Required when role is restaurant. city defaults to Lahore; phone_number is optional.',
+              required: ['name', 'area', 'address'],
               properties: {
-                name: { type: 'string' }, phone_number: { type: 'string' }, city: { type: 'string' },
+                name: { type: 'string' }, phone_number: { type: 'string' }, city: { type: 'string', default: 'Lahore' },
                 area: { type: 'string' }, address: { type: 'string' },
               },
             },
@@ -314,7 +311,6 @@ export const openApiDocument = {
           properties: {
             full_name: { type: 'string', maxLength: 100 },
             phone: { type: 'string', nullable: true },
-            gender: { type: 'string', nullable: true, enum: ['woman', 'man', 'non_binary', 'prefer_not_to_say'] },
             image_url: { type: 'string', nullable: true, description: 'https URL' },
           },
         }, { full_name: 'Ayesha Khan', phone: '+92 300 1234567' }),
